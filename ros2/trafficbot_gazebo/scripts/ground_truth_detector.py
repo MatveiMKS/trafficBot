@@ -24,6 +24,9 @@ Un panneau est publié s'il est :
   - vu de face : angle entre sa normale et la direction de la caméra < max_view_angle_deg ;
   - assez dans l'image : part de la boîte dans l'image >= min_visible ;
   - pas trop caché par un panneau plus proche : recouvrement <= max_occlusion.
+Un feu n'est pas publié pendant son changement de couleur, quand l'ancien et le
+nouveau modèle coexistent dans Gazebo (quelques images) : la couleur affichée
+est alors ambiguë.
 """
 
 import math
@@ -153,10 +156,19 @@ class GroundTruthDetector(Node):
         W, H = info.width, info.height
         cos_max = math.cos(math.radians(self.prm('max_view_angle_deg')))
 
+        # Pendant un changement de couleur, traffic_light_sim crée le nouveau modèle
+        # avant de retirer l'ancien : les deux coexistent au même endroit et l'image
+        # peut encore montrer l'ancien. État ambigu, on ne publie pas ce feu.
+        lights = {}
+        for name in self.models:
+            if name.startswith('traffic_light_'):
+                lights.setdefault(name.rsplit('_', 1)[0], []).append(name)
+        ambiguous = {n for names in lights.values() if len(names) > 1 for n in names}
+
         candidates = []
         for name, (pos, rot) in self.models.items():
             cls = classify(name)
-            if cls is None:
+            if cls is None or name in ambiguous:
                 continue
             center = pos + rot @ np.array([0.0, 0.0, self.prm('sign_center_z')])
             to_cam = cam_pos - center
