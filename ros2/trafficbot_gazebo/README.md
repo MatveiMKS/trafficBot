@@ -63,7 +63,7 @@ Le feu simulé (`traffic_light_sim.py`, lancé par défaut) alterne rouge et ver
 
 ## Détecteur vérité terrain
 
-`ground_truth_detector.py` (lancé par défaut) remplace le vrai détecteur en simulation, tant que le modèle de `trafficbot-model` n'est pas prêt. Il n'analyse pas l'image : il lit dans Gazebo la pose exacte du robot et des panneaux (`/gazebo/pose_info`, pont de `/world/circuit/pose/info`), projette chaque panneau dans l'image avec les intrinsèques de `/camera/camera_info`, et publie sur `/traffic/detections` au format du vrai détecteur (voir `docs/FSM.md`) :
+`ground_truth_detector.py` (lancé par défaut) remplace le vrai détecteur en simulation, tant que le modèle de `trafficbot-model` n'est pas prêt. Il n'analyse pas l'image : il lit dans Gazebo la pose exacte du robot et des panneaux (`/gazebo/pose_info`, pont de `/world/circuit/pose/info`), projette chaque panneau dans l'image avec les intrinsèques de `/camera/camera_info`, et publie sur `/traffic/detections` au format du vrai détecteur (voir `docs/DECISION.md`) :
 
 - `vision_msgs/Detection2DArray`, une détection par panneau visible, à chaque image de la caméra ;
 - classe dans `results[0].hypothesis.class_id` : `stop`, `sens_interdit`, `interdit_gauche`, `interdit_droite`, `feu_rouge`, `feu_vert` ;

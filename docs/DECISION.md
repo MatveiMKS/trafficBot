@@ -1,0 +1,220 @@
+# Décision : behavior tree
+
+Le paquet `trafficbot_decision` décide à chaque instant ce que le robot doit faire face au code de la route. Il lit les détections de panneaux, l'état du feu connecté, le LiDAR et les signaux du suivi de couloir (intersection, ouvertures), puis publie l'action en cours, la branche à prendre et les branches interdites.
+
+La décision est un **behavior tree** (bibliothèque [py_trees](https://py-trees.readthedocs.io/)). Elle remplace la machine à états de la première version : les entrées, les sorties et les règles du code de la route sont les mêmes, seule la structure de décision change.
+
+Ce document est le contrat entre la décision et les autres paquets. Les noms de topics marqués *proposé* restent à valider en groupe.
+
+## Vue d'ensemble
+
+```mermaid
+flowchart LR
+    cam[Caméra<br>/camera/image_raw] --> det[trafficbot_detection]
+    det -- /traffic/detections --> bt[trafficbot_decision]
+    feu[Feu connecté] -- /traffic_light/state --> bt
+    lidar[LiDAR] -- /scan --> bt
+    lane[suivi de couloir] -- /traffic/at_intersection<br>/traffic/openings --> bt
+    bt -- /fsm/state --> lane
+    bt -- /traffic/branch_choice --> lane
+    bt -- /traffic/forbidden_branches --> lane
+    bt -- action /u_turn --> ut[serveur de demi-tour]
+    lane -- /cmd_vel --> robot[Robot]
+```
+
+La décision ne publie pas sur `/cmd_vel` : le suivi de couloir garde la commande et obéit à `/fsm/state`. La règle d'arbitrage exacte est l'objet de l'issue 3.1 (#9).
+
+Le circuit est délimité par des murs latéraux (cartons en réel) à hauteur du LiDAR. Le suivi de couloir publie les ouvertures qu'il voit sur `/traffic/openings`.
+
+## L'arbre
+
+```mermaid
+flowchart TD
+    root{{"? Décision<br>(Selector sans mémoire)"}}
+    root --> s1["→ Cul-de-sac"]
+    root --> s2["→ Feu bloquant"]
+    root --> s3["→ Stop à respecter"]
+    root --> s4["→ Intersection"]
+    root --> a5(["Suivre"])
+    s1 --> c1(["Cul-de-sac ?"]) & a1(["DemiTour"])
+    s2 --> c2(["Feu bloquant ?"]) & a2(["AttendreVert"])
+    s3 --> c3(["Stop à respecter ?"]) & a3(["Arrêt 3 s"])
+    s4 --> c4(["À l'intersection ?"]) & sel{{"? Branche ou impasse"}}
+    sel --> s5["→ Branche autorisée"] & a6(["DemanderDemiTour"])
+    s5 --> c5(["Branche autorisée ?"]) & a4(["ChoisirBranche"])
+```
+
+`?` est un **Selector** : il essaie ses enfants dans l'ordre et s'arrête au premier qui réussit ou tourne encore. `→` est une **Sequence** : la condition, puis l'action. Les deux sont sans mémoire : tout l'arbre est ré-évalué à chaque tick (20 Hz).
+
+Conséquences :
+
+- **Les priorités sont l'ordre des enfants** : cul-de-sac > feu > stop > intersection > suivre.
+- **La préemption est automatique** : si une branche plus prioritaire devient vraie, l'action en cours est interrompue (py_trees appelle son `terminate`). Un mur qui apparaît pendant l'attente au feu, ou un stop au milieu d'une intersection, n'ont pas besoin d'une transition dédiée.
+- **Une action commencée va au bout** : chaque condition vaut « la situation est vraie, *ou* l'action que je protège est déjà en cours ». L'arrêt au stop dure 3 s même si le panneau sort de l'image, le demi-tour continue même si le mur sort du cône LiDAR.
+
+### Actions
+
+Le nom de l'action active est publié sur `/fsm/state` (nom gardé pour ne pas casser les autres paquets).
+
+| Action (`/fsm/state`) | Ce que fait le robot | Se termine quand | Qui commande `/cmd_vel` |
+| --- | --- | --- | --- |
+| `SUIVRE` | suit le couloir | jamais (action par défaut) | suivi de couloir |
+| `ARRET_STOP` | arrêté au panneau stop | `duree_stop` écoulée | personne (vitesse nulle) |
+| `ATTENTE_FEU` | arrêté au feu rouge ou orange | `/traffic_light/state` vaut `vert` | personne (vitesse nulle) |
+| `CHOIX_BRANCHE` | traverse l'intersection par la branche publiée | `/traffic/at_intersection` repasse à `false` | suivi de couloir, branche imposée |
+| `DEMI_TOUR` | pivote de 180° | l'action `/u_turn` a répondu | serveur de l'action `/u_turn` |
+
+Quand une action se termine, l'arbre est tiqué une seconde fois dans le même cycle, pour que l'action suivante démarre tout de suite.
+
+### Conditions
+
+| Condition | Vraie quand |
+| --- | --- |
+| Cul-de-sac ? | mur devant (distance LiDAR minimale dans un cône de ±20° < `distance_mur`) **et** aucune ouverture sur `/traffic/openings` ; ou une impasse a demandé un demi-tour ; ou le demi-tour est en cours |
+| Feu bloquant ? | un feu (`feu_rouge` ou `feu_vert`) est proche et le topic du feu vaut `rouge` ou `orange` ; ou l'attente est en cours |
+| Stop à respecter ? | un `stop` est proche et le robot n'est pas dans le délai de grâce ; ou l'arrêt est en cours |
+| À l'intersection ? | `/traffic/at_intersection` vaut `true` |
+| Branche autorisée ? | il reste une branche ouverte et non interdite ; ou la traversée est en cours |
+
+Si on arrive à une intersection sans branche autorisée, `DemanderDemiTour` lève un drapeau et réussit : au tick suivant, la branche Cul-de-sac prend la main.
+
+### Mur devant et cul-de-sac
+
+Avec les murs latéraux, un mur devant est normal dans un virage. Le demi-tour n'est déclenché que si **aucune ouverture** n'est publiée. Tant que `/traffic/openings` n'a jamais rien publié (suivi de couloir pas encore prêt), un mur devant suffit, comme dans la première version.
+
+### Blackboard
+
+Les nœuds de l'arbre partagent un objet `Contexte` (`contexte.py`), qui joue le rôle de blackboard : le nœud ROS y écrit les dernières entrées, les conditions y lisent, les actions y écrivent leurs décisions. Il ne dépend ni de ROS ni de py_trees.
+
+## Filtrage des détections
+
+Une détection seule ne déclenche rien. Une classe est prise en compte si :
+
+- son score est au moins `score_min` (0,5) ;
+- elle apparaît sur `images_confirmation` (3) messages consécutifs ;
+- pour le stop et le feu, elle est **proche** : aire de la boîte au moins `aire_min` (2 %) de l'image.
+
+Les interdictions sont mémorisées dès qu'elles sont confirmées, même de loin, car on les voit avant d'arriver à l'intersection.
+
+### Délai de grâce du stop
+
+Quand le robot repart d'un stop, le panneau est souvent encore dans l'image. Pendant `delai_grace_stop` (5 s) après la fin de l'arrêt, les stops sont ignorés.
+
+### Le feu
+
+Le topic `/traffic_light/state` fait foi pour la couleur : la vision confond facilement rouge et vert. La vision sert à savoir que le robot est **arrivé** au feu (boîte proche). Si le topic n'a encore rien publié, on se rabat sur la classe vue (`feu_rouge`). L'orange est traité comme le rouge.
+
+## Branches
+
+| Panneau | Branche interdite |
+| --- | --- |
+| `interdit_gauche` | `gauche` |
+| `interdit_droite` | `droite` |
+| `sens_interdit` | la branche où il est posé, déduite de sa position dans l'image : tiers gauche → `gauche`, tiers central → `tout_droit`, tiers droit → `droite` |
+
+Hypothèse à valider : le panneau `sens_interdit` est posé à l'entrée de la branche qu'il interdit, visible depuis l'approche de l'intersection.
+
+En entrant dans `CHOIX_BRANCHE`, l'arbre prend la première branche de `preference_branches` (`tout_droit`, `droite`, `gauche` par défaut) qui est **ouverte** (d'après `/traffic/openings`, toutes si rien n'est publié) et **non interdite**, puis la publie. S'il n'y en a aucune, il fait demi-tour.
+
+Les interdictions sont oubliées à la sortie de l'intersection et après un demi-tour. Si un stop ou un feu interrompt la traversée, elles sont gardées pour la reprise.
+
+## Interfaces
+
+### Entrées
+
+| Topic | Type | Produit par | Usage |
+| --- | --- | --- | --- |
+| `/traffic/detections` | `vision_msgs/Detection2DArray` | `trafficbot_detection` | panneaux et feux ; classe dans `results[i].hypothesis.class_id`, boîte en pixels de l'image d'entrée du détecteur (320×320) |
+| `/traffic_light/state` | `std_msgs/String` | feu connecté | `rouge`, `orange`, `vert` |
+| `/scan` | `sensor_msgs/LaserScan` | LiDAR | mur devant le robot |
+| `/traffic/at_intersection` (*proposé*) | `std_msgs/Bool` | suivi de couloir | `true` quand le robot entre dans l'intersection, `false` quand il en sort |
+| `/traffic/openings` (*proposé*) | `std_msgs/String` | suivi de couloir (#5) | ouvertures vues, séparées par des virgules (`gauche,tout_droit`), chaîne vide si aucune |
+
+### Sorties
+
+| Topic | Type | QoS | Contenu |
+| --- | --- | --- | --- |
+| `/fsm/state` (*proposé*) | `std_msgs/String` | transient local | nom de l'action active, publié à chaque changement |
+| `/traffic/branch_choice` (*proposé*) | `std_msgs/String` | transient local | `gauche`, `tout_droit` ou `droite`, publié en entrant dans `CHOIX_BRANCHE` |
+| `/traffic/forbidden_branches` (*proposé*) | `std_msgs/String` | transient local | branches interdites séparées par des virgules (`droite,tout_droit`), vide si aucune |
+| `/decision/tree` | `std_msgs/String` | transient local | dessin de l'arbre avec l'état de chaque nœud, publié à chaque changement (débogage, à afficher dans Foxglove) |
+
+`/traffic/branch_choice` ne contient jamais une branche interdite.
+
+### Action de demi-tour
+
+Action `/u_turn`, type `trafficbot_interfaces/action/UTurn` :
+
+```
+float32 angle 3.14159   # but : angle à tourner (rad)
+---
+bool success            # résultat
+string message
+---
+float32 angle_restant   # retour pendant la manœuvre
+```
+
+L'arbre envoie le but en entrant dans `DEMI_TOUR` et passe à la suite quand le résultat arrive. Tant que le serveur (#8) n'existe pas, il simule une manœuvre de `duree_demi_tour_simule` secondes.
+
+## Paramètres
+
+Tous dans `ros2/trafficbot_decision/config/decision.yaml`.
+
+| Paramètre | Défaut | Rôle |
+| --- | --- | --- |
+| `image_width`, `image_height` | 320 | taille de l'image du détecteur, pour normaliser les boîtes |
+| `score_min` | 0.5 | score minimal |
+| `aire_min` | 0.02 | seuil « panneau proche » |
+| `images_confirmation` | 3 | images consécutives |
+| `duree_stop` | 3.0 s | arrêt au stop |
+| `delai_grace_stop` | 5.0 s | stop ignoré après être reparti |
+| `distance_mur` | 0.35 m | seuil du mur devant |
+| `demi_angle_mur_deg` | 20° | cône LiDAR devant le robot |
+| `preference_branches` | `[tout_droit, droite, gauche]` | ordre de choix à l'intersection |
+| `duree_demi_tour_simule` | 3.0 s | durée simulée tant que `/u_turn` n'existe pas |
+
+`aire_min` et `distance_mur` seront à recalibrer en simulation puis sur le robot réel.
+
+## Code
+
+| Fichier | Rôle |
+| --- | --- |
+| `contexte.py` | blackboard : entrées, filtrage des détections, prédicats (sans ROS ni py_trees) |
+| `arbre.py` | nœuds de l'arbre, `construire_arbre`, `DecisionBT` (tick + sorties) |
+| `decision_node.py` | nœud ROS : abonnements, tick à 20 Hz, publications, client `/u_turn` |
+| `fake_detections.py` | fausses entrées au clavier pour tester sans caméra |
+
+## Tester
+
+Prérequis : `sudo apt install ros-humble-py-trees` (ou `pip install py_trees` hors ROS).
+
+La logique se teste sans ROS :
+
+```bash
+cd ros2/trafficbot_decision && python3 -m pytest test
+```
+
+Avec ROS, sans caméra ni Gazebo :
+
+```bash
+colcon build --packages-select trafficbot_interfaces trafficbot_decision
+source install/setup.bash
+
+# Terminal 1
+ros2 launch trafficbot_decision decision.launch.py
+# Terminal 2 : taper des commandes (stop, rouge, feu_rouge, vert, mur, inter on, ouv g,d…)
+ros2 run trafficbot_decision fake_detections
+# Terminal 3
+ros2 topic echo /fsm/state
+```
+
+Exemple : `stop` fait passer en `ARRET_STOP` puis revenir en `SUIVRE` 3 s plus tard. `interdit_droite`, `sens_interdit c` puis `inter on` donne `CHOIX_BRANCHE` avec `gauche` sur `/traffic/branch_choice`. `ouv g` puis `mur` ne déclenche pas de demi-tour (virage), `ouv aucune` puis `mur` si.
+
+Avec Gazebo, lancer `fake_detections` avec `--ros-args -p publier_scan:=false` pour ne pas écraser le vrai `/scan`. Pour voir l'arbre vivre : `ros2 topic echo /decision/tree --field data` ou un panneau texte dans Foxglove.
+
+## Hors de cette issue
+
+- Arbitrage de `/cmd_vel` entre la décision et le suivi de couloir : #9.
+- Prise effective de la branche à l'intersection : #10.
+- Serveur de l'action `/u_turn` : #8.
+- Publication de `/traffic/openings` par le suivi de couloir : #5.

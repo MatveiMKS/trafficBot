@@ -1,4 +1,4 @@
-"""Publisher de fausses entrées pour tester la FSM sans caméra ni Gazebo.
+"""Publisher de fausses entrées pour tester le behavior tree sans caméra ni Gazebo.
 
     ros2 run trafficbot_decision fake_detections
 
@@ -13,6 +13,7 @@ Tape une commande puis Entrée :
     rouge / orange / vert    publie l'état sur /traffic_light/state
     mur                      faux /scan avec un mur à 20 cm pendant 2 s
     inter on / inter off     arrivée / sortie d'intersection
+    ouv [g,c,d | aucune]     ouvertures du couloir sur /traffic/openings (ex. ouv g,d)
     aide                     rappelle cette liste
 """
 
@@ -42,6 +43,7 @@ class FakeDetections(Node):
         self.pub_feu = self.create_publisher(String, '/traffic_light/state', 10)
         self.pub_inter = self.create_publisher(Bool, '/traffic/at_intersection', 10)
         self.pub_scan = self.create_publisher(LaserScan, '/scan', 10)
+        self.pub_ouv = self.create_publisher(String, '/traffic/openings', 10)
 
         self.verrou = threading.Lock()
         self.actives = []          # (classe, cx, cote_px, t_fin)
@@ -84,6 +86,11 @@ class FakeDetections(Node):
         elif nom == 'inter' and len(mots) > 1:
             self.pub_inter.publish(Bool(data=mots[1] == 'on'))
             print(f'-> intersection {mots[1]}')
+        elif nom == 'ouv' and len(mots) > 1:
+            noms = {'g': 'gauche', 'c': 'tout_droit', 'd': 'droite'}
+            ouv = [] if mots[1] == 'aucune' else [noms[x] for x in mots[1].split(',') if x in noms]
+            self.pub_ouv.publish(String(data=','.join(ouv)))
+            print(f'-> ouvertures : {ouv or "aucune"}')
         else:
             print(__doc__)
 

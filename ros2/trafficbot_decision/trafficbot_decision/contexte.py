@@ -1,13 +1,14 @@
-"""Logique pure de la machine à états de décision (sans ROS).
+"""Contexte du behavior tree de décision : entrées, mémoire et prédicats (sans ROS).
 
-Le nœud ROS (`decision_node.py`) ne fait que traduire les messages en appels
-à cette classe. Séparer la logique permet de la tester avec pytest sans
-lancer ROS ni Gazebo. La spécification complète est dans `docs/FSM.md`.
+Le contexte joue le rôle de « blackboard » : le nœud ROS y écrit les dernières
+entrées reçues, les nœuds de l'arbre (`arbre.py`) y lisent les conditions et y
+écrivent ce qu'ils décident. Rien ici ne dépend de ROS ni de py_trees, ce qui
+permet de tout tester avec pytest. La spécification est dans `docs/DECISION.md`.
 """
 
 from dataclasses import dataclass, field
 
-# --- États ---
+# --- États publiés sur /fsm/state (nom de l'action active de l'arbre) ---
 SUIVRE = 'SUIVRE'
 ARRET_STOP = 'ARRET_STOP'
 ATTENTE_FEU = 'ATTENTE_FEU'
@@ -53,37 +54,37 @@ class Parametres:
     images_confirmation: int = 3     # images consécutives avant de croire un panneau
     duree_stop: float = 3.0          # s d'arrêt au stop
     delai_grace_stop: float = 5.0    # s pendant lesquelles on ignore le stop après être reparti
-    distance_mur: float = 0.35       # m, mur devant => demi-tour
+    distance_mur: float = 0.35       # m, mur devant (cul-de-sac si aucune ouverture)
     preference_branches: tuple = (TOUT_DROIT, DROITE, GAUCHE)
 
 
 @dataclass
 class Sorties:
-    """Ce que la FSM demande au reste du système après un cycle."""
+    """Ce que l'arbre demande au reste du système après un tick."""
 
     etat: str
-    transition: tuple = None              # (ancien, nouveau) si l'état a changé
+    transition: tuple = None              # (ancien, nouveau) si l'action active a changé
     branche_choisie: str = None           # publiée en entrant dans CHOIX_BRANCHE
     branches_interdites: list = field(default_factory=list)
-    demander_demi_tour: bool = False      # vrai au cycle où l'on entre dans DEMI_TOUR
+    demander_demi_tour: bool = False      # vrai au tick où l'on entre dans DEMI_TOUR
 
 
-class DecisionFSM:
-    """Machine à états de décision du trafficBot.
+class Contexte:
+    """Blackboard de l'arbre : entrées, mémoire de travail et prédicats.
 
-    Toutes les méthodes reçoivent le temps `t` (en secondes) en argument :
-    la classe ne lit jamais l'horloge elle-même, ce qui la rend testable.
+    Le temps `t` est fourni par l'appelant (jamais lu sur l'horloge), ce qui
+    rend la logique testable.
     """
 
     def __init__(self, params=None):
         self.p = params or Parametres()
-        self.etat = SUIVRE
-        self.t_entree = 0.0
+        self.t = 0.0
 
         # Entrées mémorisées (dernière valeur reçue)
         self.etat_feu = None          # 'rouge', 'orange', 'vert' ou None
         self.distance_avant = None    # m, None si pas de LiDAR
         self.a_intersection = False
+        self.ouvertures = None        # set de branches ouvertes, None tant que rien n'est reçu
         self.demi_tour_fini = False
 
         # Mémoire de travail
@@ -92,7 +93,12 @@ class DecisionFSM:
         self.feu_proche = False
         self.branches_interdites = set()
         self.t_fin_dernier_stop = None
+
+        # Écrit par les actions de l'arbre
+        self.etat = SUIVRE
         self.branche_choisie = None
+        self.demi_tour_demande = False   # une impasse a demandé un demi-tour
+        self.sorties = Sorties(etat=SUIVRE)
 
     # ------------------------------------------------------------------
     # Entrées
@@ -132,92 +138,37 @@ class DecisionFSM:
         self.distance_avant = distance
 
     def maj_intersection(self, valeur):
-        """Le suivi de ligne signale qu'il est (ou n'est plus) à l'intersection."""
+        """Le suivi de couloir signale qu'il est (ou n'est plus) à l'intersection."""
         self.a_intersection = bool(valeur)
+
+    def maj_ouvertures(self, branches):
+        """Ouvertures réelles vues par le suivi de couloir (/traffic/openings)."""
+        self.ouvertures = {b for b in branches if b in BRANCHES}
 
     def signaler_demi_tour_fini(self):
         """Le serveur d'action de demi-tour a terminé."""
         self.demi_tour_fini = True
 
     # ------------------------------------------------------------------
-    # Cycle de décision
+    # Prédicats (lus par les conditions de l'arbre)
     # ------------------------------------------------------------------
-    def cycle(self, t):
-        """Un pas de la FSM. Retourne les Sorties de ce cycle."""
-        ancien = self.etat
-        sorties = Sorties(etat=self.etat)
-
-        nouveau = self._prochain_etat(t)
-        if nouveau != ancien:
-            self._sortir(ancien, t)
-            self._entrer(nouveau, t, sorties)
-            sorties.transition = (ancien, nouveau)
-
-        sorties.etat = self.etat
-        sorties.branches_interdites = sorted(self.branches_interdites)
-        return sorties
-
-    def _prochain_etat(self, t):
-        e = self.etat
-        duree = t - self.t_entree
-
-        # Priorité 1 : un mur devant interrompt tout (sauf un demi-tour en cours).
-        if e != DEMI_TOUR and self._mur_devant():
-            return DEMI_TOUR
-
-        if e == DEMI_TOUR:
-            return SUIVRE if self.demi_tour_fini else DEMI_TOUR
-
-        if e == ARRET_STOP:
-            return SUIVRE if duree >= self.p.duree_stop else ARRET_STOP
-
-        if e == ATTENTE_FEU:
-            return SUIVRE if self.etat_feu == 'vert' else ATTENTE_FEU
-
-        # Depuis SUIVRE ou CHOIX_BRANCHE, par ordre de priorité.
-        if self._feu_bloquant():
-            return ATTENTE_FEU
-        if STOP in self.proches and not self._en_grace_stop(t):
-            return ARRET_STOP
-
-        if e == CHOIX_BRANCHE:
-            return CHOIX_BRANCHE if self.a_intersection else SUIVRE
-
-        if self.a_intersection:
-            # Aucune branche autorisée : on ne force pas, on fait demi-tour.
-            return CHOIX_BRANCHE if self._branches_autorisees() else DEMI_TOUR
-        return SUIVRE
-
-    def _entrer(self, etat, t, sorties):
-        self.etat = etat
-        self.t_entree = t
-        if etat == CHOIX_BRANCHE:
-            self.branche_choisie = self._branches_autorisees()[0]
-            sorties.branche_choisie = self.branche_choisie
-        elif etat == DEMI_TOUR:
-            self.demi_tour_fini = False
-            sorties.demander_demi_tour = True
-
-    def _sortir(self, etat, t):
-        if etat == ARRET_STOP:
-            self.t_fin_dernier_stop = t
-        elif etat == CHOIX_BRANCHE:
-            # L'intersection est passée : les interdictions ne valent plus.
-            self.branches_interdites.clear()
-            self.branche_choisie = None
-        elif etat == DEMI_TOUR:
-            # On repart dans l'autre sens : les panneaux vus avant ne s'appliquent pas.
-            self.branches_interdites.clear()
-
-    # ------------------------------------------------------------------
-    # Prédicats
-    # ------------------------------------------------------------------
-    def _mur_devant(self):
+    def mur_devant(self):
         return (self.distance_avant is not None
                 and self.distance_avant < self.p.distance_mur)
 
-    def _feu_bloquant(self):
-        """On s'arrête si un feu est proche et qu'il est rouge (ou orange).
+    def cul_de_sac(self):
+        """Mur devant et aucune ouverture.
+
+        Avec les murs en carton, un mur devant est normal dans un virage : on ne
+        fait demi-tour que s'il n'y a aucune ouverture. Tant que /traffic/openings
+        n'a rien publié, un mur devant suffit (ancien comportement).
+        """
+        if not self.mur_devant():
+            return False
+        return self.ouvertures is None or not self.ouvertures
+
+    def feu_bloquant(self):
+        """Un feu est proche et il est rouge (ou orange).
 
         Le topic du feu connecté fait foi. La vision ne sert qu'à savoir que
         le robot est arrivé au feu, et de secours si le topic est muet.
@@ -228,13 +179,21 @@ class DecisionFSM:
             return self.etat_feu in ('rouge', 'orange')
         return FEU_ROUGE in self.proches
 
-    def _en_grace_stop(self, t):
-        return (self.t_fin_dernier_stop is not None
-                and t - self.t_fin_dernier_stop < self.p.delai_grace_stop)
+    def feu_vert(self):
+        return self.etat_feu == 'vert'
 
-    def _branches_autorisees(self):
+    def stop_a_respecter(self):
+        return STOP in self.proches and not self.en_grace_stop()
+
+    def en_grace_stop(self):
+        return (self.t_fin_dernier_stop is not None
+                and self.t - self.t_fin_dernier_stop < self.p.delai_grace_stop)
+
+    def branches_autorisees(self):
+        """Branches de preference_branches ouvertes et non interdites, dans l'ordre."""
         return [b for b in self.p.preference_branches
-                if b not in self.branches_interdites]
+                if b not in self.branches_interdites
+                and (self.ouvertures is None or b in self.ouvertures)]
 
     def _memoriser_interdiction(self, d):
         if d.classe == INTERDIT_GAUCHE:

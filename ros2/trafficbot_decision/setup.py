@@ -19,7 +19,7 @@ setup(
     zip_safe=True,
     maintainer='trafficBot',
     maintainer_email='trafficbot@todo.todo',
-    description='Machine à états de décision du trafficBot',
+    description='Behavior tree de décision du trafficBot',
     license='MIT',
     extras_require={'test': ['pytest']},
     entry_points={

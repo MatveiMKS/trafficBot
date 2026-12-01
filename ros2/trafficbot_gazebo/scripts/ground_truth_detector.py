@@ -4,7 +4,7 @@
 Remplace le vrai détecteur tant que le modèle de trafficbot-model n'existe pas :
 au lieu d'analyser l'image, il lit dans Gazebo la pose exacte du robot et des
 panneaux, projette chaque panneau dans l'image de la caméra et publie les boîtes
-sur /traffic/detections, au format du vrai détecteur (docs/FSM.md) :
+sur /traffic/detections, au format du vrai détecteur (docs/DECISION.md) :
 
   - vision_msgs/Detection2DArray, une Detection2D par panneau visible ;
   - classe dans results[0].hypothesis.class_id, score 1.0 ;

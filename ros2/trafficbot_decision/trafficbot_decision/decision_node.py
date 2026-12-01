@@ -1,7 +1,7 @@
-"""Nœud ROS2 de la FSM de décision.
+"""Nœud ROS2 du behavior tree de décision.
 
-Il traduit les messages ROS en appels à `DecisionFSM` (fsm_core.py) et publie
-les sorties. Ce squelette ne touche pas à /cmd_vel : l'arbitrage de la vitesse
+Il traduit les messages ROS en appels à `DecisionBT` (arbre.py), tique l'arbre
+à 20 Hz et publie les sorties. Ce squelette ne touche pas à /cmd_vel : l'arbitrage de la vitesse
 est l'objet de l'issue 3.1 (#9).
 """
 
@@ -15,9 +15,8 @@ from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 from vision_msgs.msg import Detection2DArray
 
-from trafficbot_decision.fsm_core import (
-    DecisionFSM, Detection, Parametres,
-)
+from trafficbot_decision.arbre import DecisionBT
+from trafficbot_decision.contexte import Detection, Parametres
 
 try:
     from trafficbot_interfaces.action import UTurn
@@ -44,7 +43,7 @@ class DecisionNode(Node):
         self.declare_parameter('duree_demi_tour_simule', 3.0)
 
         g = self.get_parameter
-        self.fsm = DecisionFSM(Parametres(
+        self.fsm = DecisionBT(Parametres(
             score_min=g('score_min').value,
             aire_min=g('aire_min').value,
             images_confirmation=g('images_confirmation').value,
@@ -59,6 +58,7 @@ class DecisionNode(Node):
         self.create_subscription(String, '/traffic_light/state', self.cb_feu, 10)
         self.create_subscription(LaserScan, '/scan', self.cb_scan, qos_profile_sensor_data)
         self.create_subscription(Bool, '/traffic/at_intersection', self.cb_intersection, 10)
+        self.create_subscription(String, '/traffic/openings', self.cb_ouvertures, 10)
 
         # --- Sorties ---
         # Transient local : un nœud qui démarre plus tard reçoit la dernière valeur.
@@ -66,6 +66,8 @@ class DecisionNode(Node):
         self.pub_etat = self.create_publisher(String, '/fsm/state', latched)
         self.pub_branche = self.create_publisher(String, '/traffic/branch_choice', latched)
         self.pub_interdites = self.create_publisher(String, '/traffic/forbidden_branches', latched)
+        # Dessin de l'arbre avec l'état de chaque nœud, pour le débogage (Foxglove).
+        self.pub_arbre = self.create_publisher(String, '/decision/tree', latched)
 
         # --- Demi-tour (action implémentée dans l'issue 2.4, #8) ---
         self.client_demi_tour = ActionClient(self, UTurn, '/u_turn') if UTurn else None
@@ -74,7 +76,9 @@ class DecisionNode(Node):
         self.dernieres_interdites = None
         self.publier_etat()
         self.create_timer(0.05, self.cycle)   # 20 Hz, comme le fsm_node du prof
-        self.get_logger().info(f'FSM démarrée dans l\'état {self.fsm.etat}')
+        self.fsm.cycle(self.maintenant())
+        self.publier_arbre()
+        self.get_logger().info('Behavior tree démarré :\n' + self.fsm.dessin())
 
     # ------------------------------------------------------------------
     def maintenant(self):
@@ -112,6 +116,10 @@ class DecisionNode(Node):
     def cb_intersection(self, msg):
         self.fsm.maj_intersection(msg.data)
 
+    def cb_ouvertures(self, msg):
+        # « gauche,tout_droit » ; chaîne vide = aucune ouverture (cul-de-sac)
+        self.fsm.maj_ouvertures([b.strip() for b in msg.data.split(',') if b.strip()])
+
     # ------------------------------------------------------------------
     def cycle(self):
         t = self.maintenant()
@@ -126,6 +134,7 @@ class DecisionNode(Node):
             ancien, nouveau = s.transition
             self.get_logger().info(f'{ancien} -> {nouveau}')
             self.publier_etat()
+            self.publier_arbre()
         if s.branche_choisie:
             self.get_logger().info(f'Branche choisie : {s.branche_choisie}')
             self.pub_branche.publish(String(data=s.branche_choisie))
@@ -137,6 +146,9 @@ class DecisionNode(Node):
 
     def publier_etat(self):
         self.pub_etat.publish(String(data=self.fsm.etat))
+
+    def publier_arbre(self):
+        self.pub_arbre.publish(String(data=self.fsm.dessin()))
 
     def lancer_demi_tour(self, t):
         if self.client_demi_tour and self.client_demi_tour.server_is_ready():

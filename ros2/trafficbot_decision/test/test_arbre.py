@@ -1,10 +1,13 @@
-"""Tests de la logique de la FSM, sans ROS : `python3 -m pytest trafficbot_decision/test`."""
+"""Tests du behavior tree de décision, sans ROS : `python3 -m pytest test`."""
 
-from trafficbot_decision.fsm_core import (
+from trafficbot_decision.arbre import DecisionBT
+from trafficbot_decision.contexte import (
     ARRET_STOP, ATTENTE_FEU, CHOIX_BRANCHE, DEMI_TOUR, SUIVRE,
     DROITE, GAUCHE, TOUT_DROIT,
-    Detection, DecisionFSM, Parametres,
+    Detection, Parametres,
 )
+
+DecisionFSM = DecisionBT   # mêmes scénarios que l'ancienne FSM
 
 
 def voir(fsm, classe, n=3, cx=0.5, aire=0.05, score=0.9):
@@ -161,3 +164,89 @@ def test_feu_prioritaire_sur_le_stop():
         fsm.maj_detections([Detection('stop', 0.9, 0.5, 0.05),
                             Detection('feu_rouge', 0.9, 0.5, 0.05)])
     assert fsm.cycle(0.0).etat == ATTENTE_FEU
+
+
+# --- Comportements propres à l'arbre -----------------------------------
+
+
+def test_stop_interrompt_la_traversee_puis_la_reprend():
+    fsm = DecisionBT()
+    fsm.maj_intersection(True)
+    assert fsm.cycle(0.0).etat == CHOIX_BRANCHE
+    voir(fsm, 'stop')
+    assert fsm.cycle(0.5).etat == ARRET_STOP
+    assert fsm.cycle(3.5).etat == CHOIX_BRANCHE
+
+
+def test_interdictions_gardees_si_un_stop_interrompt_la_traversee():
+    fsm = DecisionBT(Parametres(preference_branches=(GAUCHE, TOUT_DROIT, DROITE)))
+    voir(fsm, 'interdit_gauche')
+    rien(fsm)
+    fsm.maj_intersection(True)
+    assert fsm.cycle(0.0).branche_choisie == TOUT_DROIT
+    voir(fsm, 'stop')
+    fsm.cycle(0.5)
+    s = fsm.cycle(3.5)
+    assert s.etat == CHOIX_BRANCHE and s.branche_choisie == TOUT_DROIT
+
+
+def test_mur_pendant_l_attente_au_feu():
+    fsm = DecisionBT()
+    fsm.maj_feu('rouge')
+    voir(fsm, 'feu_rouge')
+    assert fsm.cycle(0.0).etat == ATTENTE_FEU
+    fsm.maj_distance_avant(0.2)
+    assert fsm.cycle(0.5).etat == DEMI_TOUR
+
+
+def test_demi_tour_va_au_bout_meme_sans_mur():
+    fsm = DecisionBT()
+    fsm.maj_distance_avant(0.2)
+    fsm.cycle(0.0)
+    fsm.maj_distance_avant(2.0)          # le mur sort du cône pendant la rotation
+    assert fsm.cycle(1.0).etat == DEMI_TOUR
+    fsm.signaler_demi_tour_fini()
+    assert fsm.cycle(2.0).etat == SUIVRE
+
+
+def test_dessin_de_l_arbre():
+    fsm = DecisionBT()
+    fsm.cycle(0.0)
+    assert 'Décision' in fsm.dessin() and 'Suivre' in fsm.dessin()
+
+
+# --- Murs en carton : ouvertures du couloir (/traffic/openings) ---------
+
+
+def test_mur_dans_un_virage_n_est_pas_un_cul_de_sac():
+    fsm = DecisionBT()
+    fsm.maj_ouvertures([GAUCHE])
+    fsm.maj_distance_avant(0.2)
+    assert fsm.cycle(0.0).etat == SUIVRE
+
+
+def test_mur_sans_ouverture_est_un_cul_de_sac():
+    fsm = DecisionBT()
+    fsm.maj_ouvertures([])
+    fsm.maj_distance_avant(0.2)
+    s = fsm.cycle(0.0)
+    assert s.etat == DEMI_TOUR and s.demander_demi_tour
+
+
+def test_choix_parmi_les_ouvertures_non_interdites():
+    fsm = DecisionBT()
+    fsm.maj_ouvertures([GAUCHE, DROITE])     # intersection en T
+    voir(fsm, 'interdit_droite')
+    rien(fsm)
+    fsm.maj_intersection(True)
+    assert fsm.cycle(0.0).branche_choisie == GAUCHE
+
+
+def test_seule_ouverture_interdite_donne_demi_tour():
+    fsm = DecisionBT()
+    fsm.maj_ouvertures([GAUCHE])
+    voir(fsm, 'interdit_gauche')
+    rien(fsm)
+    fsm.maj_intersection(True)
+    s = fsm.cycle(0.0)
+    assert s.etat == DEMI_TOUR and s.demander_demi_tour
