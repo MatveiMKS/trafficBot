@@ -210,6 +210,8 @@ ros2 topic echo /decision/state
 
 Exemple : `stop` fait passer en `ARRET_STOP` puis revenir en `SUIVRE` 3 s plus tard. `interdit_droite`, `sens_interdit c` puis `inter on` donne `CHOIX_BRANCHE` avec `gauche` sur `/traffic/branch_choice`. `ouv g` puis `mur` ne déclenche pas de demi-tour (virage), `ouv aucune` puis `mur` si.
 
+Dans Gazebo, `test/scenarios_gazebo.sh` pose le robot devant le stop de J1, le feu de J2, le sens interdit de J3 et le mur de la voie est (avec et sans ouverture), et affiche les actions choisies.
+
 Avec Gazebo, lancer `fake_detections` avec `--ros-args -p publier_scan:=false` pour ne pas écraser le vrai `/scan`. Pour voir l'arbre vivre : `ros2 topic echo /decision/tree --field data` ou un panneau texte dans Foxglove.
 
 ## Hors de cette issue
