@@ -63,7 +63,7 @@ class DecisionNode(Node):
         # --- Sorties ---
         # Transient local : un nœud qui démarre plus tard reçoit la dernière valeur.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.pub_etat = self.create_publisher(String, '/fsm/state', latched)
+        self.pub_etat = self.create_publisher(String, '/decision/state', latched)
         self.pub_branche = self.create_publisher(String, '/traffic/branch_choice', latched)
         self.pub_interdites = self.create_publisher(String, '/traffic/forbidden_branches', latched)
         # Dessin de l'arbre avec l'état de chaque nœud, pour le débogage (Foxglove).

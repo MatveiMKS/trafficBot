@@ -3,12 +3,12 @@
 Le contexte joue le rôle de « blackboard » : le nœud ROS y écrit les dernières
 entrées reçues, les nœuds de l'arbre (`arbre.py`) y lisent les conditions et y
 écrivent ce qu'ils décident. Rien ici ne dépend de ROS ni de py_trees, ce qui
-permet de tout tester avec pytest. La spécification est dans `docs/DECISION.md`.
+permet de tout tester avec pytest. La spécification est dans `docs/BEHAVIOR_TREE.md`.
 """
 
 from dataclasses import dataclass, field
 
-# --- États publiés sur /fsm/state (nom de l'action active de l'arbre) ---
+# --- États publiés sur /decision/state (nom de l'action active de l'arbre) ---
 SUIVRE = 'SUIVRE'
 ARRET_STOP = 'ARRET_STOP'
 ATTENTE_FEU = 'ATTENTE_FEU'

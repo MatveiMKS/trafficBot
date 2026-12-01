@@ -38,7 +38,7 @@ export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 ## Documentation
 
 - [docs/SCOPE.md](docs/SCOPE.md) : périmètre, interfaces, jalons, répartition
-- [docs/DECISION.md](docs/DECISION.md) : behavior tree de décision (arbre, priorités, topics)
+- [docs/BEHAVIOR_TREE.md](docs/BEHAVIOR_TREE.md) : behavior tree de décision (arbre, priorités, topics)
 
 ## Conventions de commit
 

@@ -1,4 +1,4 @@
-# Décision : behavior tree
+# Behavior tree de décision
 
 Le paquet `trafficbot_decision` décide à chaque instant ce que le robot doit faire face au code de la route. Il lit les détections de panneaux, l'état du feu connecté, le LiDAR et les signaux du suivi de couloir (intersection, ouvertures), puis publie l'action en cours, la branche à prendre et les branches interdites.
 
@@ -15,14 +15,14 @@ flowchart LR
     feu[Feu connecté] -- /traffic_light/state --> bt
     lidar[LiDAR] -- /scan --> bt
     lane[suivi de couloir] -- /traffic/at_intersection<br>/traffic/openings --> bt
-    bt -- /fsm/state --> lane
+    bt -- /decision/state --> lane
     bt -- /traffic/branch_choice --> lane
     bt -- /traffic/forbidden_branches --> lane
     bt -- action /u_turn --> ut[serveur de demi-tour]
     lane -- /cmd_vel --> robot[Robot]
 ```
 
-La décision ne publie pas sur `/cmd_vel` : le suivi de couloir garde la commande et obéit à `/fsm/state`. La règle d'arbitrage exacte est l'objet de l'issue 3.1 (#9).
+La décision ne publie pas sur `/cmd_vel` : le suivi de couloir garde la commande et obéit à `/decision/state`. La règle d'arbitrage exacte est l'objet de l'issue 3.1 (#9).
 
 Le circuit est délimité par des murs latéraux (cartons en réel) à hauteur du LiDAR. Le suivi de couloir publie les ouvertures qu'il voit sur `/traffic/openings`.
 
@@ -54,9 +54,9 @@ Conséquences :
 
 ### Actions
 
-Le nom de l'action active est publié sur `/fsm/state` (nom gardé pour ne pas casser les autres paquets).
+Le nom de l'action active est publié sur `/decision/state`.
 
-| Action (`/fsm/state`) | Ce que fait le robot | Se termine quand | Qui commande `/cmd_vel` |
+| Action (`/decision/state`) | Ce que fait le robot | Se termine quand | Qui commande `/cmd_vel` |
 | --- | --- | --- | --- |
 | `SUIVRE` | suit le couloir | jamais (action par défaut) | suivi de couloir |
 | `ARRET_STOP` | arrêté au panneau stop | `duree_stop` écoulée | personne (vitesse nulle) |
@@ -134,7 +134,7 @@ Les interdictions sont oubliées à la sortie de l'intersection et après un dem
 
 | Topic | Type | QoS | Contenu |
 | --- | --- | --- | --- |
-| `/fsm/state` (*proposé*) | `std_msgs/String` | transient local | nom de l'action active, publié à chaque changement |
+| `/decision/state` (*proposé*) | `std_msgs/String` | transient local | nom de l'action active, publié à chaque changement |
 | `/traffic/branch_choice` (*proposé*) | `std_msgs/String` | transient local | `gauche`, `tout_droit` ou `droite`, publié en entrant dans `CHOIX_BRANCHE` |
 | `/traffic/forbidden_branches` (*proposé*) | `std_msgs/String` | transient local | branches interdites séparées par des virgules (`droite,tout_droit`), vide si aucune |
 | `/decision/tree` | `std_msgs/String` | transient local | dessin de l'arbre avec l'état de chaque nœud, publié à chaque changement (débogage, à afficher dans Foxglove) |
@@ -205,7 +205,7 @@ ros2 launch trafficbot_decision decision.launch.py
 # Terminal 2 : taper des commandes (stop, rouge, feu_rouge, vert, mur, inter on, ouv g,d…)
 ros2 run trafficbot_decision fake_detections
 # Terminal 3
-ros2 topic echo /fsm/state
+ros2 topic echo /decision/state
 ```
 
 Exemple : `stop` fait passer en `ARRET_STOP` puis revenir en `SUIVRE` 3 s plus tard. `interdit_droite`, `sens_interdit c` puis `inter on` donne `CHOIX_BRANCHE` avec `gauche` sur `/traffic/branch_choice`. `ouv g` puis `mur` ne déclenche pas de demi-tour (virage), `ouv aucune` puis `mur` si.
