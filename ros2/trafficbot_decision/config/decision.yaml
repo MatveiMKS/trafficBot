@@ -1,0 +1,13 @@
+decision:
+  ros__parameters:
+    image_width: 320            # taille de l'image d'entrée du détecteur
+    image_height: 320
+    score_min: 0.5              # score minimal d'une détection
+    aire_min: 0.02              # panneau « proche » : boîte >= 2 % de l'image
+    images_confirmation: 3      # images consécutives avant de croire un panneau
+    duree_stop: 3.0             # s
+    delai_grace_stop: 5.0       # s pendant lesquelles on ignore le stop après être reparti
+    distance_mur: 0.35          # m
+    demi_angle_mur_deg: 20.0    # cône devant le robot pour chercher le mur
+    preference_branches: ['tout_droit', 'droite', 'gauche']
+    duree_demi_tour_simule: 3.0 # s, tant que le serveur /u_turn (#8) n'existe pas
