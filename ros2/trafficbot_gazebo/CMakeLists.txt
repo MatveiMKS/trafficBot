@@ -7,7 +7,7 @@ install(DIRECTORY launch worlds params models
   DESTINATION share/${PROJECT_NAME}/
 )
 
-install(PROGRAMS scripts/traffic_light_sim.py
+install(PROGRAMS scripts/traffic_light_sim.py scripts/ground_truth_detector.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
