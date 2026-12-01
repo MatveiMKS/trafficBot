@@ -1,0 +1,5 @@
+# Généré par scripts/gen_circuit.py : feux du monde, lus par traffic_light_sim.
+world: circuit
+initial_state: rouge
+lights:
+  - {junction: J2, x: 2.2100, y: 2.6300, yaw: 0.0000}
