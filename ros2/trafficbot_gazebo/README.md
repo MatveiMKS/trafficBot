@@ -85,12 +85,45 @@ La classe vient du nom du modèle (`sign_<classe>_…`, `traffic_light_<J>_<éta
 
 **Pourquoi 1 m et pas 40 cm.** Les panneaux sont à 22 cm du centre de la route et la caméra a 60° de champ : un panneau sort de l'image quand il est à moins d'environ 44 cm de la caméra. Avec 40 cm, rien ne serait jamais publié. La FSM décide elle-même si un panneau est « proche » (aire de la boîte ≥ 2 % de l'image, soit environ 60 cm) et mémorise les interdictions vues de loin, d'où la limite à 1 m.
 
+## Dataset annoté automatiquement
+
+`dataset.launch.py` génère des images de la caméra avec leurs boîtes et leurs labels, sans annotation manuelle (ticket #23) :
+
+```bash
+ros2 launch trafficbot_gazebo dataset.launch.py n_images:=2000 out_dir:=~/trafficbot_dataset/sim_v1 seed:=0
+```
+
+Le circuit tourne sans fenêtre (`gui:=true` pour la voir), feu simulé actif. Pour chaque image, `scripts/dataset_collector.py` :
+
+1. tire un point de vue : arrivée sur une intersection (0,45 à 1,4 m du bord, décalage latéral ± 6 cm, cap ± 15°) ou position quelconque sur une ligne droite (15 % des images) ; les approches qui montrent les classes les plus rares sont tirées plus souvent ;
+2. change l'éclairage toutes les 5 images (intensité 0,35 – 1 et direction du soleil) ;
+3. téléporte le robot (`set_pose`) et attend une image rendue après la téléportation ;
+4. calcule les boîtes avec la même projection que le détecteur vérité terrain.
+
+Une image est rejetée et retirée si un feu est en train de changer de couleur, ou s'il est coupé au bord de l'image (ses lampes peuvent être hors champ). Vitesse sur la VM : environ 1,5 image/s.
+
+Sortie :
+
+| Fichier | Contenu |
+| --- | --- |
+| `images/000001.png` | image caméra brute, 640 × 480 |
+| `labels/000001.txt` | une ligne par panneau, format YOLO : `classe cx cy w h` normalisés (vide si aucun panneau) |
+| `data.yaml` | `nc: 6` et noms des classes, dans l'ordre `stop`, `sens_interdit`, `interdit_gauche`, `interdit_droite`, `feu_rouge`, `feu_vert` |
+| `meta.csv` | une ligne par boîte : boîte en px, distance, angle de vue, part visible, part cachée, modèle Gazebo, point de vue, pose du robot, éclairage |
+| `previews/` | une image sur 10 avec les boîtes dessinées, pour vérifier à l'œil |
+
+Les coordonnées normalisées ne dépendent pas de la taille de l'image : le passage en 320 × 320 se fait à l'entraînement, avec `preprocess.py` de `trafficbot-model`. `meta.csv` permet de filtrer les petites boîtes (objectif 32 × 32 px à l'entrée du modèle) ou de mesurer le rappel selon la distance.
+
+Règles d'annotation : un panneau est annoté s'il est vu de face (angle < 80°), visible à au moins 20 % dans l'image et caché à au plus 80 % par un panneau plus proche. Un panneau reconnaissable mais non annoté apprendrait au modèle que c'est du fond. Les panneaux vus de dos ou par la tranche ne sont pas annotés.
+
+**Pas de retournement horizontal** en augmentation : `interdit_gauche` et `interdit_droite` ne diffèrent que par la flèche.
+
 ## Modifier le circuit ou les panneaux
 
-Les fichiers `worlds/circuit.sdf`, `params/traffic_lights.yaml` et `models/` sont générés : modifier les scripts puis régénérer.
+Les fichiers `worlds/circuit.sdf`, `params/traffic_lights.yaml`, `params/dataset_views.yaml` et `models/` sont générés : modifier les scripts puis régénérer.
 
 ```bash
 cd ros2/trafficbot_gazebo
 python3 scripts/gen_signs.py     # models/ depuis signs/*.svg (python3-gi, python3-cairo, python3-pil)
-python3 scripts/gen_circuit.py   # worlds/circuit.sdf et params/traffic_lights.yaml
+python3 scripts/gen_circuit.py   # worlds/circuit.sdf, params/traffic_lights.yaml et params/dataset_views.yaml
 ```
