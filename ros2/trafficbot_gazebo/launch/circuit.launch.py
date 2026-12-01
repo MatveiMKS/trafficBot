@@ -82,7 +82,8 @@ def generate_launch_description():
         package='trafficbot_gazebo',
         executable='traffic_light_sim.py',
         output='screen',
-        parameters=[{'lights_file': os.path.join(pkg, 'params', 'traffic_lights.yaml')}],
+        parameters=[{'lights_file': os.path.join(pkg, 'params', 'traffic_lights.yaml'),
+                     'use_sim_time': True}],
         condition=IfCondition(LaunchConfiguration('traffic_light_sim')),
     )
     bridge = Node(
