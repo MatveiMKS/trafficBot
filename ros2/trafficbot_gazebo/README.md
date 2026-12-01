@@ -31,8 +31,9 @@ ros2 launch trafficbot_gazebo circuit.launch.py
 | `x`, `y`, `yaw` | `1.0`, `0.0`, `0.0` | position de départ du robot |
 | `model` | `turtlebot3_burger_pi_cam` | URDF de `turtlebot3_descriptions` |
 | `traffic_light_sim` | `true` | faire changer le feu (`false` : feu fixe au rouge) |
+| `ground_truth` | `true` | publier `/traffic/detections` depuis Gazebo (`false` quand le vrai détecteur tourne) |
 
-Topics publiés : `/camera/image_raw` (640 × 480 rgb8, ~30 Hz), `/camera/camera_info`, `/scan`, `/odom`, `/imu`, `/tf`, `/joint_states`, `/clock`, `/traffic_light/state`. Commande : `/cmd_vel`.
+Topics publiés : `/camera/image_raw` (640 × 480 rgb8, ~30 Hz), `/camera/camera_info`, `/scan`, `/odom`, `/imu`, `/tf`, `/joint_states`, `/clock`, `/traffic_light/state`, `/traffic/detections`, `/gazebo/pose_info`. Commande : `/cmd_vel`.
 
 Faire bouger le robot à la main :
 
@@ -59,6 +60,30 @@ Les panneaux font 10 cm et le feu 8 × 12,5 cm, centre à 15 cm du sol (caméra 
 Comme interdit_gauche et interdit_droite ne diffèrent que par la flèche, **pas de retournement horizontal en augmentation de données**.
 
 Le feu simulé (`traffic_light_sim.py`, lancé par défaut) alterne rouge et vert avec une durée tirée entre `<état>_min` et `<état>_max` secondes (6 et 12 par défaut), remplace le modèle dans Gazebo et publie l'état sur `/traffic_light/state` (`std_msgs/String` : `rouge` | `vert`), comme le futur feu connecté. L'état publié ne change qu'une fois le modèle remplacé.
+
+## Détecteur vérité terrain
+
+`ground_truth_detector.py` (lancé par défaut) remplace le vrai détecteur en simulation, tant que le modèle de `trafficbot-model` n'est pas prêt. Il n'analyse pas l'image : il lit dans Gazebo la pose exacte du robot et des panneaux (`/gazebo/pose_info`, pont de `/world/circuit/pose/info`), projette chaque panneau dans l'image avec les intrinsèques de `/camera/camera_info`, et publie sur `/traffic/detections` au format du vrai détecteur (voir `docs/FSM.md`) :
+
+- `vision_msgs/Detection2DArray`, une détection par panneau visible, à chaque image de la caméra ;
+- classe dans `results[0].hypothesis.class_id` : `stop`, `sens_interdit`, `interdit_gauche`, `interdit_droite`, `feu_rouge`, `feu_vert` ;
+- score 1.0, boîte en pixels de l'image d'entrée du détecteur (320 × 320) ;
+- `id` = nom du modèle Gazebo, pour le débogage.
+
+La classe vient du nom du modèle (`sign_<classe>_…`, `traffic_light_<J>_<état>`) : un panneau ajouté ou déplacé dans Gazebo est pris en compte sans configuration, et la classe du feu suit le modèle affiché.
+
+| Paramètre | Défaut | Rôle |
+| --- | --- | --- |
+| `max_distance` | 1.0 m | distance maximale caméra → centre du panneau |
+| `max_view_angle_deg` | 75 | panneau ignoré s'il est vu de dos ou trop de biais |
+| `min_visible` | 0.5 | part minimale de la boîte dans l'image |
+| `max_occlusion` | 0.6 | part maximale cachée par un panneau plus proche |
+| `min_box_px` | 4 | taille minimale de la boîte (px de l'image d'entrée) |
+| `input_width`, `input_height` | 320 | image d'entrée du détecteur |
+| `input_mode` | `stretch` | `stretch` ou `letterbox`, à aligner sur `preprocess.py` de `trafficbot-model` |
+| `camera_offset` | `[0.0836, 0, 0.129]` | position de la caméra dans le repère du robot (URDF Pi Cam) |
+
+**Pourquoi 1 m et pas 40 cm.** Les panneaux sont à 22 cm du centre de la route et la caméra a 60° de champ : un panneau sort de l'image quand il est à moins d'environ 44 cm de la caméra. Avec 40 cm, rien ne serait jamais publié. La FSM décide elle-même si un panneau est « proche » (aire de la boîte ≥ 2 % de l'image, soit environ 60 cm) et mémorise les interdictions vues de loin, d'où la limite à 1 m.
 
 ## Modifier le circuit ou les panneaux
 

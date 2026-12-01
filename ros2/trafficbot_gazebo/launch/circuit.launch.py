@@ -6,7 +6,8 @@
     ros2 launch trafficbot_gazebo circuit.launch.py x:=2.5 y:=0.6 yaw:=1.57
 
 Topics ROS2 publiés : /camera/image_raw, /camera/camera_info, /scan, /odom,
-/imu, /tf, /joint_states, /clock, /traffic_light/state (rouge | vert).
+/imu, /tf, /joint_states, /clock, /traffic_light/state (rouge | vert),
+/traffic/detections (détecteur vérité terrain, ground_truth:=false pour le couper).
 Commande : /cmd_vel. Feu fixe au rouge : traffic_light_sim:=false.
 """
 
@@ -86,6 +87,13 @@ def generate_launch_description():
                      'use_sim_time': True}],
         condition=IfCondition(LaunchConfiguration('traffic_light_sim')),
     )
+    ground_truth = Node(
+        package='trafficbot_gazebo',
+        executable='ground_truth_detector.py',
+        output='screen',
+        parameters=[{'use_sim_time': True}],
+        condition=IfCondition(LaunchConfiguration('ground_truth')),
+    )
     bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
@@ -100,6 +108,9 @@ def generate_launch_description():
                               description='Ouvrir la fenêtre Gazebo'),
         DeclareLaunchArgument('traffic_light_sim', default_value='true',
                               description='Faire changer le feu simulé (sinon il reste rouge)'),
+        DeclareLaunchArgument('ground_truth', default_value='true',
+                              description='Publier /traffic/detections depuis Gazebo '
+                                          '(false quand le vrai détecteur tourne)'),
         DeclareLaunchArgument('x', default_value='1.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('yaw', default_value='0.0'),
@@ -109,5 +120,6 @@ def generate_launch_description():
         gz_client,
         bridge,
         traffic_light,
+        ground_truth,
         OpaqueFunction(function=robot_nodes),
     ])
