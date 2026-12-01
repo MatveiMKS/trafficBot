@@ -38,6 +38,7 @@ export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 ## Documentation
 
 - [docs/SCOPE.md](docs/SCOPE.md) : périmètre, interfaces, jalons, répartition
+- [docs/FSM.md](docs/FSM.md) : machine à états de décision (états, transitions, topics)
 
 ## Conventions de commit
 

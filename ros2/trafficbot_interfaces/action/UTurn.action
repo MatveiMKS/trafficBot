@@ -1,0 +1,12 @@
+# Demi-tour : le robot pivote de 180° et se réaligne dans la voie opposée.
+# Envoyé par la FSM (trafficbot_decision), exécuté par le serveur de l'issue 2.4 (#8).
+
+# --- But ---
+float32 angle 3.14159      # rad, 180° par défaut
+---
+# --- Résultat ---
+bool success
+string message
+---
+# --- Retour pendant la manœuvre ---
+float32 angle_restant      # rad
