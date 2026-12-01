@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Lance le circuit trafficBot dans Gazebo avec le TurtleBot3 Burger Pi Cam.
+
+    ros2 launch trafficbot_gazebo circuit.launch.py
+    ros2 launch trafficbot_gazebo circuit.launch.py gui:=false      # sans fenêtre
+    ros2 launch trafficbot_gazebo circuit.launch.py x:=2.5 y:=0.6 yaw:=1.57
+
+Topics ROS2 publiés : /camera/image_raw, /camera/camera_info, /scan, /odom,
+/imu, /tf, /joint_states, /clock, /traffic_light/state (rouge | vert).
+Commande : /cmd_vel. Feu fixe au rouge : traffic_light_sim:=false.
+"""
+
+import os
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
+                            IncludeLaunchDescription, OpaqueFunction,
+                            SetEnvironmentVariable)
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def robot_nodes(context):
+    model = LaunchConfiguration('model').perform(context)
+    urdf_path = os.path.join(
+        get_package_share_directory('turtlebot3_descriptions'), 'urdf', model + '.urdf')
+    with open(urdf_path, 'r') as f:
+        robot_desc = f.read()
+
+    rsp = Node(
+        package='robot_state_publisher',
+        executable='robot_state_publisher',
+        output='screen',
+        parameters=[{'use_sim_time': True, 'robot_description': robot_desc}],
+    )
+    spawn = Node(
+        package='ros_gz_sim',
+        executable='create',
+        output='screen',
+        arguments=[
+            '-name', model,
+            '-file', urdf_path,
+            '-x', LaunchConfiguration('x').perform(context),
+            '-y', LaunchConfiguration('y').perform(context),
+            '-z', '0.01',
+            '-Y', LaunchConfiguration('yaw').perform(context),
+        ],
+    )
+    return [rsp, spawn]
+
+
+def generate_launch_description():
+    pkg = get_package_share_directory('trafficbot_gazebo')
+    ros_gz_sim = get_package_share_directory('ros_gz_sim')
+    world = os.path.join(pkg, 'worlds', 'circuit.sdf')
+    bridge_params = os.path.join(pkg, 'params', 'bridge.yaml')
+
+    # Les URDF du prof référencent package://turtlebot3_descriptions/meshes/... :
+    # Gazebo les cherche dans le resource path (modèles de turtlebot3_gazebo, comme
+    # dans projects_empty_world.launch.py, plus le share de turtlebot3_descriptions).
+    tb3_models = os.path.join(get_package_share_directory('turtlebot3_gazebo'), 'models')
+    descr_parent = os.path.dirname(get_package_share_directory('turtlebot3_descriptions'))
+    env = []
+    for var in ('GZ_SIM_RESOURCE_PATH', 'IGN_GAZEBO_RESOURCE_PATH'):
+        env.append(AppendEnvironmentVariable(var, os.path.join(pkg, 'models')))  # panneaux, feu
+        env.append(AppendEnvironmentVariable(var, tb3_models))
+        env.append(AppendEnvironmentVariable(var, descr_parent))
+
+    gz_server = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
+        launch_arguments={'gz_args': f'-r -s -v2 {world}', 'on_exit_shutdown': 'true'}.items(),
+    )
+    gz_client = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
+        launch_arguments={'gz_args': '-g -v2'}.items(),
+        condition=IfCondition(LaunchConfiguration('gui')),
+    )
+    traffic_light = Node(
+        package='trafficbot_gazebo',
+        executable='traffic_light_sim.py',
+        output='screen',
+        parameters=[{'lights_file': os.path.join(pkg, 'params', 'traffic_lights.yaml')}],
+        condition=IfCondition(LaunchConfiguration('traffic_light_sim')),
+    )
+    bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        output='screen',
+        parameters=[{'config_file': bridge_params, 'use_sim_time': True}],
+    )
+
+    return LaunchDescription([
+        DeclareLaunchArgument('model', default_value='turtlebot3_burger_pi_cam',
+                              description='URDF de turtlebot3_descriptions (sans .urdf)'),
+        DeclareLaunchArgument('gui', default_value='true',
+                              description='Ouvrir la fenêtre Gazebo'),
+        DeclareLaunchArgument('traffic_light_sim', default_value='true',
+                              description='Faire changer le feu simulé (sinon il reste rouge)'),
+        DeclareLaunchArgument('x', default_value='1.0'),
+        DeclareLaunchArgument('y', default_value='0.0'),
+        DeclareLaunchArgument('yaw', default_value='0.0'),
+        SetEnvironmentVariable('TURTLEBOT3_MODEL', 'burger'),
+        *env,
+        gz_server,
+        gz_client,
+        bridge,
+        traffic_light,
+        OpaqueFunction(function=robot_nodes),
+    ])
