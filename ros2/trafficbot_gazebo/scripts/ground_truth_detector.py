@@ -96,6 +96,99 @@ def overlap(a, b):
     return max(w, 0.0) * max(h, 0.0)
 
 
+def parse_poses(msg):
+    """TFMessage de /gazebo/pose_info -> {nom: (position xyz, matrice de rotation)}.
+
+    Chaque message contient toutes les poses : un feu remplacé disparaît.
+    """
+    models = {}
+    for t in msg.transforms:
+        tr, q = t.transform.translation, t.transform.rotation
+        models[t.child_frame_id] = (np.array([tr.x, tr.y, tr.z]), quat_to_mat(q))
+    return models
+
+
+def ambiguous_lights(models):
+    """Feux dont plusieurs modèles coexistent (changement de couleur en cours).
+
+    traffic_light_sim crée le nouveau modèle avant de retirer l'ancien : les deux
+    sont au même endroit et l'image peut encore montrer l'ancien.
+    """
+    lights = {}
+    for name in models:
+        if name.startswith('traffic_light_'):
+            lights.setdefault(name.rsplit('_', 1)[0], []).append(name)
+    return {n for names in lights.values() if len(names) > 1 for n in names}
+
+
+def project_signs(models, robot, info, camera_offset, sign_center_z, max_distance,
+                  max_view_angle_deg, min_visible, max_occlusion):
+    """Projette les panneaux visibles dans l'image de la caméra.
+
+    models : sortie de parse_poses ; robot : (position, rotation) du robot ;
+    info : sensor_msgs/CameraInfo. Renvoie (panneaux gardés, feux ambigus), chaque
+    panneau étant un dict : name, cls, box (x0, y0, x1, y1 en px de l'image caméra),
+    dist (m), view_angle_deg, visible (part de la boîte dans l'image), hidden (part
+    cachée par des panneaux plus proches). Les feux ambigus ne sont jamais gardés.
+    """
+    r_pos, r_rot = robot
+    cam_pos = r_pos + r_rot @ np.array(camera_offset)
+    world_to_cam = r_rot.T          # axes caméra = axes robot
+    fx, fy, cx, cy = info.k[0], info.k[4], info.k[2], info.k[5]
+    W, H = info.width, info.height
+    cos_max = math.cos(math.radians(max_view_angle_deg))
+    ambiguous = ambiguous_lights(models)
+
+    candidates = []
+    for name, (pos, rot) in models.items():
+        cls = classify(name)
+        if cls is None or name in ambiguous:
+            continue
+        center = pos + rot @ np.array([0.0, 0.0, sign_center_z])
+        to_cam = cam_pos - center
+        dist = float(np.linalg.norm(to_cam))
+        if dist > max_distance or dist < 1e-6:
+            continue
+        normal = rot @ np.array([1.0, 0.0, 0.0])    # la face regarde +X du modèle
+        cos_view = float(normal @ to_cam) / dist
+        if cos_view < cos_max:
+            continue                                  # vu de dos ou trop de biais
+        lateral = rot @ np.array([0.0, 1.0, 0.0])
+        vertical = rot @ np.array([0.0, 0.0, 1.0])
+        shape, w, h = SHAPES[cls]
+        us, vs = [], []
+        for (a, b) in outline(shape, w, h):
+            pc = world_to_cam @ (center + a * lateral + b * vertical - cam_pos)
+            if pc[0] < 0.02:                          # derrière l'objectif
+                break
+            us.append(cx - fx * pc[1] / pc[0])
+            vs.append(cy - fy * pc[2] / pc[0])
+        else:
+            full = (min(us), min(vs), max(us), max(vs))
+            area = (full[2] - full[0]) * (full[3] - full[1])
+            box = (max(full[0], 0.0), max(full[1], 0.0), min(full[2], W), min(full[3], H))
+            if box[2] <= box[0] or box[3] <= box[1] or area <= 0:
+                continue
+            visible = (box[2] - box[0]) * (box[3] - box[1]) / area
+            if visible < min_visible:
+                continue
+            candidates.append({
+                'name': name, 'cls': cls, 'box': box, 'dist': dist,
+                'view_angle_deg': math.degrees(math.acos(max(-1.0, min(1.0, cos_view)))),
+                'visible': visible})
+
+    # occlusion : du plus proche au plus loin
+    candidates.sort(key=lambda s: (s['dist'], s['name']))
+    kept = []
+    for s in candidates:
+        box = s['box']
+        area = (box[2] - box[0]) * (box[3] - box[1])
+        s['hidden'] = min(1.0, sum(overlap(box, k['box']) for k in kept) / area)
+        if s['hidden'] <= max_occlusion:
+            kept.append(s)
+    return kept, ambiguous
+
+
 class GroundTruthDetector(Node):
 
     def __init__(self):
@@ -127,12 +220,7 @@ class GroundTruthDetector(Node):
         return self.get_parameter(name).value
 
     def on_poses(self, msg):
-        # chaque message contient toutes les poses : un feu remplacé disparaît
-        models = {}
-        for t in msg.transforms:
-            tr, q = t.transform.translation, t.transform.rotation
-            models[t.child_frame_id] = (np.array([tr.x, tr.y, tr.z]), quat_to_mat(q))
-        self.models = models
+        self.models = parse_poses(msg)
 
     def on_camera(self, info):
         out = Detection2DArray()
@@ -149,65 +237,15 @@ class GroundTruthDetector(Node):
         self.pub.publish(out)
 
     def detect(self, robot, info):
-        r_pos, r_rot = robot
-        cam_pos = r_pos + r_rot @ np.array(self.prm('camera_offset'))
-        world_to_cam = r_rot.T          # axes caméra = axes robot
-        fx, fy, cx, cy = info.k[0], info.k[4], info.k[2], info.k[5]
-        W, H = info.width, info.height
-        cos_max = math.cos(math.radians(self.prm('max_view_angle_deg')))
-
-        # Pendant un changement de couleur, traffic_light_sim crée le nouveau modèle
-        # avant de retirer l'ancien : les deux coexistent au même endroit et l'image
-        # peut encore montrer l'ancien. État ambigu, on ne publie pas ce feu.
-        lights = {}
-        for name in self.models:
-            if name.startswith('traffic_light_'):
-                lights.setdefault(name.rsplit('_', 1)[0], []).append(name)
-        ambiguous = {n for names in lights.values() if len(names) > 1 for n in names}
-
-        candidates = []
-        for name, (pos, rot) in self.models.items():
-            cls = classify(name)
-            if cls is None or name in ambiguous:
-                continue
-            center = pos + rot @ np.array([0.0, 0.0, self.prm('sign_center_z')])
-            to_cam = cam_pos - center
-            dist = float(np.linalg.norm(to_cam))
-            if dist > self.prm('max_distance') or dist < 1e-6:
-                continue
-            normal = rot @ np.array([1.0, 0.0, 0.0])    # la face regarde +X du modèle
-            if float(normal @ to_cam) / dist < cos_max:
-                continue                                  # vu de dos ou trop de biais
-            lateral = rot @ np.array([0.0, 1.0, 0.0])
-            vertical = rot @ np.array([0.0, 0.0, 1.0])
-            shape, w, h = SHAPES[cls]
-            us, vs = [], []
-            for (a, b) in outline(shape, w, h):
-                pc = world_to_cam @ (center + a * lateral + b * vertical - cam_pos)
-                if pc[0] < 0.02:                          # derrière l'objectif
-                    break
-                us.append(cx - fx * pc[1] / pc[0])
-                vs.append(cy - fy * pc[2] / pc[0])
-            else:
-                full = (min(us), min(vs), max(us), max(vs))
-                area = (full[2] - full[0]) * (full[3] - full[1])
-                box = (max(full[0], 0.0), max(full[1], 0.0), min(full[2], W), min(full[3], H))
-                if box[2] <= box[0] or box[3] <= box[1] or area <= 0:
-                    continue
-                visible = (box[2] - box[0]) * (box[3] - box[1]) / area
-                if visible < self.prm('min_visible'):
-                    continue
-                candidates.append((dist, name, cls, box))
-
-        # occlusion : du plus proche au plus loin
-        candidates.sort()
-        kept = []
-        for dist, name, cls, box in candidates:
-            area = (box[2] - box[0]) * (box[3] - box[1])
-            hidden = sum(overlap(box, k[2]) for k in kept) / area
-            if hidden <= self.prm('max_occlusion'):
-                kept.append((name, cls, box))
-        return kept
+        signs, _ = project_signs(
+            self.models, robot, info,
+            camera_offset=self.prm('camera_offset'),
+            sign_center_z=self.prm('sign_center_z'),
+            max_distance=self.prm('max_distance'),
+            max_view_angle_deg=self.prm('max_view_angle_deg'),
+            min_visible=self.prm('min_visible'),
+            max_occlusion=self.prm('max_occlusion'))
+        return [(s['name'], s['cls'], s['box']) for s in signs]
 
     def to_msg(self, info, name, cls, box):
         """Boîte dans l'image caméra -> boîte dans l'image d'entrée du détecteur."""

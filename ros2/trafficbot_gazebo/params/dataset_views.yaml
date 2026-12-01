@@ -1,0 +1,19 @@
+# Généré par scripts/gen_circuit.py : points de vue du collecteur de dataset.
+world: circuit
+road_half_width: 0.15
+approaches:
+  - {junction: J1, x: 2.0, y: 0.0, dx: 0, dy: -1}
+  - {junction: J1, x: 2.0, y: 0.0, dx: 1, dy: 0}
+  - {junction: J2, x: 2.0, y: 2.4, dx: -1, dy: 0}
+  - {junction: J2, x: 2.0, y: 2.4, dx: 0, dy: 1}
+  - {junction: J3, x: 2.0, y: 1.2, dx: 0, dy: -1}
+roads:
+  - {name: bas_ouest, x0: 0.5, y0: 0, x1: 1.85, y1: 0}
+  - {name: bas_est, x0: 2.15, y0: 0, x1: 3.5, y1: 0}
+  - {name: droite, x0: 4, y0: 0.5, x1: 4, y1: 1.9}
+  - {name: haut_est, x0: 3.5, y0: 2.4, x1: 2.15, y1: 2.4}
+  - {name: haut_ouest, x0: 1.85, y0: 2.4, x1: 0.5, y1: 2.4}
+  - {name: gauche, x0: 0, y0: 1.9, x1: 0, y1: 0.5}
+  - {name: milieu_sud, x0: 2, y0: 0.15, x1: 2, y1: 1.05}
+  - {name: milieu_nord, x0: 2, y0: 1.35, x1: 2, y1: 2.25}
+  - {name: voie_est, x0: 2.15, y0: 1.2, x1: 3, y1: 1.2}

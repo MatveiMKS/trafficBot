@@ -8,6 +8,7 @@ install(DIRECTORY launch worlds params models
 )
 
 install(PROGRAMS scripts/traffic_light_sim.py scripts/ground_truth_detector.py
+  scripts/dataset_collector.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
