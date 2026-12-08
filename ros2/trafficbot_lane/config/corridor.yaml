@@ -1,0 +1,37 @@
+# Paramètres du suivi de couloir (trafficbot_lane/corridor.py pour le détail).
+corridor_follower:
+  ros__parameters:
+    corridor_width: 0.30      # m, entre les faces intérieures des murs
+    side_half_deg: 15.0       # secteur latéral autour de ±90° (ouvertures)
+    side_open_dist: 0.40      # m, au-delà : ouverture latérale
+    fit_half_deg: 40.0        # secteur de l'ajustement de droite sur chaque mur
+    fit_max_range: 0.45       # m, points plus lointains ignorés
+    fit_min_points: 8
+    fit_max_angle_deg: 30.0   # ajustement plus incliné : bord d'ouverture, rejeté
+    fit_max_residual: 0.015   # m, idem si les points sont trop dispersés
+    front_half_deg: 25.0      # cône avant pour « tout droit »
+    speed_half_deg: 10.0      # cône avant pour la vitesse
+    front_open_dist: 0.45     # m, un rayon plus long dans le cône : tout droit ouvert
+    diag_min_deg: 25.0        # diagonales (25° à 65°) : pas de cul-de-sac si l'une
+    diag_max_deg: 65.0        # d'elles file loin (pied d'un T)
+    diag_open_dist: 0.45      # m
+    k_lateral: 4.0            # rad/m : cap de retour vers le centre
+    kp: 3.5                   # PID sur (angle des murs + cap de retour)
+    ki: 0.0
+    kd: 0.2
+    max_angular: 1.2          # rad/s
+    max_linear: 0.12          # m/s
+    min_linear_ratio: 0.6
+    wheel_separation: 0.16    # m
+    min_wheel_speed: 0.02     # m/s, roue intérieure (patin arrière du Burger)
+    slow_dist: 0.20           # m
+    slow_span: 0.40           # m
+    dead_end_stop: 0.22       # m, arrêt devant le fond d'un cul-de-sac (mesuré au LiDAR)
+    dead_end_speed: 0.05      # m/s, approche du fond
+    turn_rate: 0.8            # rad/s, T sans tout droit ni mur latéral : rotation sur place
+    turn_end_angle_deg: 10.0  # ... jusqu'à retrouver un mur latéral aligné à moins de 10°
+    turn_front_dist: 0.19     # m, ... une fois le mur du fond à cette distance (centre du T)
+    turn_approach_speed: 0.05 # m/s, approche du centre du T
+    preferred_turn: droite    # gauche | droite
+    debounce: 2               # scans identiques avant qu'une ouverture change
+    enabled: true             # false : publie les ouvertures sans commander le robot
