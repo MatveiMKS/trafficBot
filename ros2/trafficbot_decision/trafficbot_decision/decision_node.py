@@ -1,8 +1,8 @@
 """Nœud ROS2 du behavior tree de décision.
 
 Il traduit les messages ROS en appels à `DecisionBT` (arbre.py), tique l'arbre
-à 20 Hz et publie les sorties. Ce squelette ne touche pas à /cmd_vel : l'arbitrage de la vitesse
-est l'objet de l'issue 3.1 (#9).
+à 20 Hz et publie les sorties. Il ne touche pas à /cmd_vel : le nœud `cmd_vel_mux`
+traduit /decision/state en vitesse (issue 3.1, #9).
 """
 
 import math
@@ -132,10 +132,12 @@ class DecisionNode(Node):
 
         s = self.fsm.cycle(t)
 
+        # L'état est republié à chaque tick : le mux /cmd_vel s'en sert comme signal
+        # de vie et arrête le robot si la décision se tait plus de 0,5 s.
+        self.publier_etat()
         if s.transition:
             ancien, nouveau = s.transition
             self.get_logger().info(f'{ancien} -> {nouveau}')
-            self.publier_etat()
             self.publier_arbre()
         if s.branche_choisie:
             self.get_logger().info(f'Branche choisie : {s.branche_choisie}')
