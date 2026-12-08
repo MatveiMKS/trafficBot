@@ -55,6 +55,7 @@ class Parametres:
     duree_stop: float = 3.0          # s d'arrêt au stop
     delai_grace_stop: float = 5.0    # s pendant lesquelles on ignore le stop après être reparti
     distance_mur: float = 0.35       # m, mur devant (cul-de-sac si aucune ouverture)
+    timeout_feu: float = 2.0         # s sans message du feu : topic considéré muet
     preference_branches: tuple = (TOUT_DROIT, DROITE, GAUCHE)
 
 
@@ -82,6 +83,7 @@ class Contexte:
 
         # Entrées mémorisées (dernière valeur reçue)
         self.etat_feu = None          # 'rouge', 'orange', 'vert' ou None
+        self.t_feu = None             # date du dernier message du feu
         self.distance_avant = None    # m, None si pas de LiDAR
         self.a_intersection = False
         self.ouvertures = None        # set de branches ouvertes, None tant que rien n'est reçu
@@ -129,9 +131,13 @@ class Contexte:
 
         self.feu_proche = any(c in self.proches for c in CLASSES_FEU)
 
-    def maj_feu(self, etat):
-        """À appeler à chaque message /traffic_light/state."""
+    def maj_feu(self, etat, t=None):
+        """À appeler à chaque message /traffic_light/state.
+
+        t : date de réception ; par défaut, le temps du dernier tick.
+        """
         self.etat_feu = etat.strip().lower()
+        self.t_feu = self.t if t is None else t
 
     def maj_distance_avant(self, distance):
         """Distance minimale devant le robot, calculée depuis /scan."""
@@ -167,6 +173,18 @@ class Contexte:
             return False
         return self.ouvertures is None or not self.ouvertures
 
+    def couleur_feu(self):
+        """Couleur publiée par le feu connecté, ou None si le topic est muet.
+
+        Un état plus vieux que `timeout_feu` ne compte plus : si le nœud du feu
+        s'arrête pendant le rouge, le robot ne doit pas rester bloqué.
+        """
+        if self.etat_feu is None or self.t_feu is None:
+            return None
+        if self.t - self.t_feu > self.p.timeout_feu:
+            return None
+        return self.etat_feu
+
     def feu_bloquant(self):
         """Un feu est proche et il est rouge (ou orange).
 
@@ -175,12 +193,17 @@ class Contexte:
         """
         if not self.feu_proche:
             return False
-        if self.etat_feu is not None:
-            return self.etat_feu in ('rouge', 'orange')
+        couleur = self.couleur_feu()
+        if couleur is not None:
+            return couleur in ('rouge', 'orange')
         return FEU_ROUGE in self.proches
 
     def feu_vert(self):
-        return self.etat_feu == 'vert'
+        """Le feu est passé au vert (topic, ou vision si le topic est muet)."""
+        couleur = self.couleur_feu()
+        if couleur is not None:
+            return couleur == 'vert'
+        return FEU_VERT in self.proches
 
     def stop_a_respecter(self):
         return STOP in self.proches and not self.en_grace_stop()

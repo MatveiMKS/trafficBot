@@ -215,8 +215,8 @@ class DecisionBT:
     def maj_detections(self, detections):
         self.ctx.maj_detections(detections)
 
-    def maj_feu(self, etat):
-        self.ctx.maj_feu(etat)
+    def maj_feu(self, etat, t=None):
+        self.ctx.maj_feu(etat, t)
 
     def maj_distance_avant(self, distance):
         self.ctx.maj_distance_avant(distance)

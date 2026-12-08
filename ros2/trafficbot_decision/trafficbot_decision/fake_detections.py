@@ -10,7 +10,8 @@ Tape une commande puis Entrée :
     interdit_droite          panneau d'interdiction de tourner à droite
     feu_rouge / feu_vert     feu vu de près (la couleur vient du topic du feu)
     <panneau> loin           même chose, mais petit dans l'image (ne doit pas arrêter)
-    rouge / orange / vert    publie l'état sur /traffic_light/state
+    rouge / orange / vert    publie l'état sur /traffic_light/state (répété à 2 Hz)
+    feu muet                 arrête de publier l'état du feu
     mur                      faux /scan avec un mur à 20 cm pendant 2 s
     inter on / inter off     arrivée / sortie d'intersection
     ouv [g,c,d | aucune]     ouvertures du couloir sur /traffic/openings (ex. ouv g,d)
@@ -48,6 +49,9 @@ class FakeDetections(Node):
         self.verrou = threading.Lock()
         self.actives = []          # (classe, cx, cote_px, t_fin)
         self.t_fin_mur = 0.0
+        self.etat_feu = None       # répété à 2 Hz, comme le feu simulé
+
+        self.create_timer(0.5, self.publier_feu)
 
         self.create_timer(0.1, self.publier)   # 10 Hz, comme une caméra lente
         threading.Thread(target=self.lire_clavier, daemon=True).start()
@@ -78,8 +82,12 @@ class FakeDetections(Node):
                 self.actives.append((nom, cx, cote, t + 1.5))
             print(f'-> {nom} (cx={cx}, {"loin" if cote < 0.2 * w else "proche"})')
         elif nom in ('rouge', 'orange', 'vert'):
-            self.pub_feu.publish(String(data=nom))
+            self.etat_feu = nom
+            self.publier_feu()
             print(f'-> feu {nom}')
+        elif nom == 'feu' and len(mots) > 1 and mots[1] == 'muet':
+            self.etat_feu = None
+            print('-> feu muet')
         elif nom == 'mur':
             self.t_fin_mur = t + 2.0
             print('-> mur à 20 cm pendant 2 s')
@@ -93,6 +101,10 @@ class FakeDetections(Node):
             print(f'-> ouvertures : {ouv or "aucune"}')
         else:
             print(__doc__)
+
+    def publier_feu(self):
+        if self.etat_feu is not None:
+            self.pub_feu.publish(String(data=self.etat_feu))
 
     def publier(self):
         t = self.maintenant()

@@ -250,3 +250,33 @@ def test_seule_ouverture_interdite_donne_demi_tour():
     fsm.maj_intersection(True)
     s = fsm.cycle(0.0)
     assert s.etat == DEMI_TOUR and s.demander_demi_tour
+
+
+# --- Feu : topic muet ou périmé -----------------------------------------
+
+
+def test_topic_muet_la_vision_suffit_pour_repartir_au_vert():
+    fsm = DecisionBT()
+    voir(fsm, 'feu_rouge')
+    assert fsm.cycle(0.0).etat == ATTENTE_FEU
+    voir(fsm, 'feu_vert')
+    assert fsm.cycle(1.0).etat == SUIVRE
+
+
+def test_etat_du_feu_perime_ignore():
+    fsm = DecisionBT()
+    fsm.maj_feu('rouge', 0.0)
+    voir(fsm, 'feu_rouge')
+    assert fsm.cycle(0.0).etat == ATTENTE_FEU
+    # Le nœud du feu s'est arrêté au rouge ; la vision voit maintenant le vert.
+    voir(fsm, 'feu_vert')
+    assert fsm.cycle(1.0).etat == ATTENTE_FEU     # topic encore frais : il fait foi
+    assert fsm.cycle(3.0).etat == SUIVRE          # plus de 2 s sans message
+
+
+def test_etat_du_feu_rafraichi_reste_valable():
+    fsm = DecisionBT()
+    voir(fsm, 'feu_vert')
+    for t in range(6):
+        fsm.maj_feu('rouge', float(t))
+        assert fsm.cycle(float(t) + 0.5).etat == ATTENTE_FEU

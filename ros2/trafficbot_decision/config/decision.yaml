@@ -8,6 +8,7 @@ decision:
     duree_stop: 3.0             # s
     delai_grace_stop: 5.0       # s pendant lesquelles on ignore le stop après être reparti
     distance_mur: 0.35          # m
+    timeout_feu: 2.0            # s sans message du feu : on se rabat sur la vision
     demi_angle_mur_deg: 20.0    # cône devant le robot pour chercher le mur
     preference_branches: ['tout_droit', 'droite', 'gauche']
     duree_demi_tour_simule: 3.0 # s, tant que le serveur /u_turn (#8) n'existe pas

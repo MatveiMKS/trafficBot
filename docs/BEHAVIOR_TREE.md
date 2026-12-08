@@ -60,7 +60,7 @@ Le nom de l'action active est publié sur `/decision/state`.
 | --- | --- | --- | --- |
 | `SUIVRE` | suit le couloir | jamais (action par défaut) | suivi de couloir |
 | `ARRET_STOP` | arrêté au panneau stop | `duree_stop` écoulée | personne (vitesse nulle) |
-| `ATTENTE_FEU` | arrêté au feu rouge ou orange | `/traffic_light/state` vaut `vert` | personne (vitesse nulle) |
+| `ATTENTE_FEU` | arrêté au feu rouge ou orange | `/traffic_light/state` vaut `vert` (ou `feu_vert` vu si le topic est muet) | personne (vitesse nulle) |
 | `CHOIX_BRANCHE` | traverse l'intersection par la branche publiée | `/traffic/at_intersection` repasse à `false` | suivi de couloir, branche imposée |
 | `DEMI_TOUR` | pivote de 180° | l'action `/u_turn` a répondu | serveur de l'action `/u_turn` |
 
@@ -102,7 +102,7 @@ Quand le robot repart d'un stop, le panneau est souvent encore dans l'image. Pen
 
 ### Le feu
 
-Le topic `/traffic_light/state` fait foi pour la couleur : la vision confond facilement rouge et vert. La vision sert à savoir que le robot est **arrivé** au feu (boîte proche). Si le topic n'a encore rien publié, on se rabat sur la classe vue (`feu_rouge`). L'orange est traité comme le rouge.
+Le topic `/traffic_light/state` fait foi pour la couleur : la vision confond facilement rouge et vert. La vision sert à savoir que le robot est **arrivé** au feu (boîte proche). Si le topic n'a rien publié depuis `timeout_feu` (2 s), il est considéré comme muet et on se rabat sur la classe vue : `feu_rouge` pour s'arrêter, `feu_vert` pour repartir. Un nœud du feu planté au rouge ne bloque donc pas le robot. L'orange est traité comme le rouge.
 
 ## Branches
 
@@ -169,6 +169,7 @@ Tous dans `ros2/trafficbot_decision/config/decision.yaml`.
 | `duree_stop` | 3.0 s | arrêt au stop |
 | `delai_grace_stop` | 5.0 s | stop ignoré après être reparti |
 | `distance_mur` | 0.35 m | seuil du mur devant |
+| `timeout_feu` | 2.0 s | sans message du feu au-delà, le topic est muet et la vision prend le relais |
 | `demi_angle_mur_deg` | 20° | cône LiDAR devant le robot |
 | `preference_branches` | `[tout_droit, droite, gauche]` | ordre de choix à l'intersection |
 | `duree_demi_tour_simule` | 3.0 s | durée simulée tant que `/u_turn` n'existe pas |

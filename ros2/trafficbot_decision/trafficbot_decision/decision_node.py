@@ -38,6 +38,7 @@ class DecisionNode(Node):
         self.declare_parameter('duree_stop', 3.0)
         self.declare_parameter('delai_grace_stop', 5.0)
         self.declare_parameter('distance_mur', 0.35)
+        self.declare_parameter('timeout_feu', 2.0)
         self.declare_parameter('demi_angle_mur_deg', 20.0)
         self.declare_parameter('preference_branches', ['tout_droit', 'droite', 'gauche'])
         self.declare_parameter('duree_demi_tour_simule', 3.0)
@@ -50,6 +51,7 @@ class DecisionNode(Node):
             duree_stop=g('duree_stop').value,
             delai_grace_stop=g('delai_grace_stop').value,
             distance_mur=g('distance_mur').value,
+            timeout_feu=g('timeout_feu').value,
             preference_branches=tuple(g('preference_branches').value),
         ))
 
@@ -101,7 +103,7 @@ class DecisionNode(Node):
         self.fsm.maj_detections(detections)
 
     def cb_feu(self, msg):
-        self.fsm.maj_feu(msg.data)
+        self.fsm.maj_feu(msg.data, self.maintenant())
 
     def cb_scan(self, msg):
         demi_angle = math.radians(self.get_parameter('demi_angle_mur_deg').value)
