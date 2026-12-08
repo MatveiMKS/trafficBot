@@ -3,22 +3,8 @@
   <model name="traffic_light_vert">
     <static>true</static>
     <link name="link">
-      <collision name="pole_collision">
-        <pose>-0.006 0 0.0438 0 0 0</pose>
-        <geometry><cylinder><radius>0.004</radius><length>0.0876</length></cylinder></geometry>
-      </collision>
-      <visual name="pole">
-        <pose>-0.006 0 0.0438 0 0 0</pose>
-        <geometry><cylinder><radius>0.004</radius><length>0.0876</length></cylinder></geometry>
-        <material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.6 0.6 0.6 1</diffuse></material>
-      </visual>
-      <visual name="base">
-        <pose>-0.006 0 0.002 0 0 0</pose>
-        <geometry><cylinder><radius>0.02</radius><length>0.004</length></cylinder></geometry>
-        <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material>
-      </visual>
       <visual name="face">
-        <pose>0 0 0.15 0 0 0</pose>
+        <pose>0 0 0.27 0 0 0</pose>
         <geometry><mesh><uri>model://traffic_light_vert/meshes/traffic_light_vert.obj</uri></mesh></geometry>
       </visual>
     </link>

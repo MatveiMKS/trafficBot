@@ -1,6 +1,6 @@
 # trafficbot_gazebo
 
-Monde Gazebo du circuit trafficBot : route en lignes au sol, trois intersections, panneaux, feu simulé, et spawn du TurtleBot3 Burger Pi Cam (`turtlebot3_burger_pi_cam`). Gazebo Fortress via `ros_gz`, ROS2 Humble.
+Monde Gazebo du circuit trafficBot : route bordée de murs (suivi de couloir par LiDAR), trois intersections, panneaux, feu simulé, et spawn du TurtleBot3 Burger Pi Cam (`turtlebot3_burger_pi_cam`). Gazebo Fortress via `ros_gz`, ROS2 Humble.
 
 ## Prérequis
 
@@ -31,6 +31,7 @@ ros2 launch trafficbot_gazebo circuit.launch.py
 | `x`, `y`, `yaw` | `1.0`, `0.0`, `0.0` | position de départ du robot |
 | `model` | `turtlebot3_burger_pi_cam` | URDF de `turtlebot3_descriptions` |
 | `traffic_light_sim` | `true` | faire changer le feu (`false` : feu fixe au rouge) |
+| `caster_friction` | `0.01` | frottement du patin arrière du robot en simulation (`''` : URDF du prof tel quel, voir plus bas) |
 | `ground_truth` | `true` | publier `/traffic/detections` depuis Gazebo (`false` quand le vrai détecteur tourne) |
 
 Topics publiés : `/camera/image_raw` (640 × 480 rgb8, ~30 Hz), `/camera/camera_info`, `/scan`, `/odom`, `/imu`, `/tf`, `/joint_states`, `/clock`, `/traffic_light/state`, `/traffic/detections`, `/gazebo/pose_info`. Commande : `/cmd_vel`.
@@ -43,7 +44,7 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 
 ## Circuit
 
-Boucle de 4 × 2,4 m avec une voie centrale et trois intersections en T. Route de 30 cm, lignes de bord blanches de 2 cm sur sol sombre (comme le ruban adhésif du circuit réel). Le robot part en (1.0, 0), cap +x, et tourne dans le sens trigonométrique.
+Boucle de 4 × 2,4 m avec une voie centrale et trois intersections en T. Couloir de 30 cm entre deux murs de 25 cm de haut et 2 cm d'épaisseur (cartons du circuit réel), ouverts aux intersections, suivant les virages, fermés au bout de la voie est. Le LiDAR du Burger est à 18,2 cm du sol : il voit les deux murs partout (15 cm de chaque côté au centre du couloir). Les lignes blanches au sol restent en décor. Le robot part en (1.0, 0), cap +x, et tourne dans le sens trigonométrique.
 
 | Intersection | Arrivée | Panneaux |
 | --- | --- | --- |
@@ -55,7 +56,7 @@ Boucle de 4 × 2,4 m avec une voie centrale et trois intersections en T. Route d
 
 ## Panneaux et feu
 
-Les panneaux font 10 cm et le feu 8 × 12,5 cm, centre à 15 cm du sol (caméra à ~13 cm). Les sources sont les SVG de `signs/` (`feu_rouge.svg` = rouge allumé, `feu_vert.svg` = vert allumé) ; les mêmes fichiers servent à imprimer les panneaux du circuit réel.
+Les panneaux font 10 cm et le feu 8 × 12,5 cm, centre à 27 cm du sol. Ils sont fixés contre la face intérieure du mur de droite, au-dessus du robot (bas des panneaux à 22 cm, robot haut de 19 cm) et débordent de 10 cm sur le couloir : aucun mur ne les cache à la caméra (13 cm) et le LiDAR passe dessous. Ils restent visibles dans l'image jusqu'à environ 35 cm. Le sens interdit de J3 est dans l'intersection, côté voie est. Pas de mât ni de collision. Les sources sont les SVG de `signs/` (`feu_rouge.svg` = rouge allumé, `feu_vert.svg` = vert allumé) ; les mêmes fichiers servent à imprimer les panneaux du circuit réel.
 
 Comme interdit_gauche et interdit_droite ne diffèrent que par la flèche, **pas de retournement horizontal en augmentation de données**.
 
@@ -83,7 +84,7 @@ La classe vient du nom du modèle (`sign_<classe>_…`, `traffic_light_<J>_<éta
 | `input_mode` | `stretch` | `stretch` ou `letterbox`, à aligner sur `preprocess.py` de `trafficbot-model` |
 | `camera_offset` | `[0.0836, 0, 0.129]` | position de la caméra dans le repère du robot (URDF Pi Cam) |
 
-**Pourquoi 1 m et pas 40 cm.** Les panneaux sont à 22 cm du centre de la route et la caméra a 60° de champ : un panneau sort de l'image quand il est à moins d'environ 44 cm de la caméra. Avec 40 cm, rien ne serait jamais publié. La FSM décide elle-même si un panneau est « proche » (aire de la boîte ≥ 2 % de l'image, soit environ 60 cm) et mémorise les interdictions vues de loin, d'où la limite à 1 m.
+**Pourquoi 1 m et pas 40 cm.** Les panneaux sont au-dessus du couloir (centre à 27 cm, caméra à 13 cm) : ils sortent par le haut de l'image quand la caméra en est à moins d'environ 35 cm. Avec 40 cm, ils ne seraient publiés que sur quelques centimètres. La décision juge elle-même si un panneau est « proche » (aire de la boîte) et mémorise les interdictions vues de loin, d'où la limite à 1 m.
 
 ## Dataset annoté automatiquement
 
@@ -117,6 +118,10 @@ Les coordonnées normalisées ne dépendent pas de la taille de l'image : le pas
 Règles d'annotation : un panneau est annoté s'il est vu de face (angle < 80°), visible à au moins 20 % dans l'image et caché à au plus 80 % par un panneau plus proche. Un panneau reconnaissable mais non annoté apprendrait au modèle que c'est du fond. Les panneaux vus de dos ou par la tranche ne sont pas annotés.
 
 **Pas de retournement horizontal** en augmentation : `interdit_gauche` et `interdit_droite` ne diffèrent que par la flèche.
+
+## Patin arrière du robot en simulation
+
+L'URDF du prof (`turtlebot3_burger_pi_cam`) ne définit aucun frottement : Gazebo applique μ = 1 partout, y compris au patin arrière fixe (`caster_back_link`), qui frotte alors comme une roue bloquée. Mesuré en boucle ouverte, le robot ne tournait presque pas à gauche en avançant (+1° au lieu de +32° pour v = 0,1 m/s, w = 0,2 rad/s), et normalement à droite. `circuit.launch.py` ajoute au spawn un frottement faible au patin (`caster_friction`, 0,01 par défaut, comme le modèle TurtleBot3 de ROBOTIS) ; le dépôt du prof n'est pas modifié. Après correction : +23° / −26°.
 
 ## Modifier le circuit ou les panneaux
 

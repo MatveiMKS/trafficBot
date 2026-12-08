@@ -198,7 +198,7 @@ class GroundTruthDetector(Node):
         # caméra dans le repère du robot (base_footprint), d'après l'URDF du prof :
         # même orientation que le robot (X devant, Y à gauche, Z en haut)
         p('camera_offset', [0.0836, 0.0, 0.129])
-        p('sign_center_z', 0.15)
+        p('sign_center_z', 0.27)       # centre de la face (scripts/gen_signs.py)
         p('max_distance', 1.0)
         p('max_view_angle_deg', 75.0)
         p('min_visible', 0.5)

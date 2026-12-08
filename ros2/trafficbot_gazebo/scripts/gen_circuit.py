@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Génère worlds/circuit.sdf : sol sombre, lignes de bord, intersections, panneaux, feu.
+"""Génère worlds/circuit.sdf : sol, murs latéraux, intersections, panneaux, feu.
 
 Usage : python3 scripts/gen_circuit.py   (depuis trafficbot_gazebo/, sans dépendance)
 Les modèles de panneaux viennent de scripts/gen_signs.py (dossier models/).
@@ -14,6 +14,14 @@ Plan du circuit v2 (mètres, vue de dessus, le robot tourne dans le sens trigo) 
            x=0   1.0   2.0        4.0           interdit_droite (venant du nord)
 
    ● départ du robot : (1.0, 0), cap +x
+
+Murs (#26) : la route est bordée de murs de 25 cm des deux côtés (suivi de couloir
+par LiDAR, à 18,2 cm du sol), ouverts aux intersections, fermés au bout de la voie
+est. Les lignes au sol restent en décor.
+
+Panneaux et feu : fixés contre la face intérieure du mur de droite, au-dessus du
+robot (bas du panneau à 22 cm, robot haut de 19 cm). Ils débordent de 10 cm sur le
+couloir : aucun mur ne les cache à la caméra (13 cm) et le LiDAR passe dessous.
 """
 
 import math
@@ -24,8 +32,14 @@ LINE_WIDTH = 0.02        # ruban de 19-20 mm
 LINE_HEIGHT = 0.002
 ARC_STEPS = 16           # segments par quart de cercle
 H = ROAD_HALF_WIDTH
+WALL_THICKNESS = 0.02    # carton
+WALL_HEIGHT = 0.25       # 22 à 25 cm (#26) : LiDAR du Burger à 18,2 cm du sol
+WALL_COLOR = '0.62 0.47 0.30 1'
+# Centre de la face des panneaux à 10 cm du centre de la route : la face (10 cm de
+# large) va de 5 cm à 15 cm, son bord touche la face intérieure du mur.
+SIGN_LATERAL = 0.10
 
-# Intersections : centre et côtés sans sortie (bordés d'une ligne)
+# Intersections : centre et côtés sans sortie (bordés d'une ligne et d'un mur)
 JUNCTIONS = {
     'J1': {'center': (2.0, 0.0), 'closed': ['south']},
     'J2': {'center': (2.0, 2.4), 'closed': ['north']},
@@ -51,24 +65,28 @@ ARCS = {
     'virage_no': ((0.5, 1.9), 0.5, 90.0, 180.0),
     'virage_so': ((0.5, 0.5), 0.5, 180.0, 270.0),
 }
+# Murs isolés (en plus des murs latéraux) : fin de la voie est
 WALLS = {
-    'mur_voie_est': {'center': (3.05, 1.2), 'size': (0.05, 0.40, 0.25)},
+    'mur_voie_est': {'center': (3.0 + WALL_THICKNESS / 2, 1.2),
+                     'size': (WALL_THICKNESS, 2 * (H + WALL_THICKNESS), WALL_HEIGHT)},
 }
 
 # Panneaux : (modèle, intersection, direction de déplacement du robot qui arrive,
-#             recul le long de la route en m, décalage latéral en m)
-# Le panneau est posé à droite de la route, avant l'intersection, face au robot.
+#             recul le long de la route en m)
+# Le panneau est fixé au mur de droite, avant l'intersection, face au robot.
 SIGNS = [
-    ('sign_interdit_gauche', 'J1', (1, 0), 0.20, 0.07),
-    ('sign_stop', 'J1', (1, 0), 0.06, 0.07),
-    ('sign_interdit_droite', 'J1', (0, -1), 0.06, 0.07),
-    ('traffic_light', 'J2', (-1, 0), 0.06, 0.08),
-    ('sign_interdit_droite', 'J2', (0, 1), 0.06, 0.07),
+    ('sign_interdit_gauche', 'J1', (1, 0), 0.25),
+    ('sign_stop', 'J1', (1, 0), 0.06),
+    ('sign_interdit_droite', 'J1', (0, -1), 0.06),
+    ('traffic_light', 'J2', (-1, 0), 0.06),
+    ('sign_interdit_droite', 'J2', (0, 1), 0.06),
 ]
-# Sens interdit : à l'angle nord-est de J3, tourné vers le nord-ouest pour être
-# vu de face par le robot qui descend la voie du milieu avant de tourner.
+# Sens interdit : dans l'intersection J3, côté voie est, au-dessus du robot,
+# tourné vers le nord-ouest pour être vu de face par le robot qui descend la voie
+# du milieu. Placé en deçà du mur est de la voie du milieu (x < 2,15), qui sinon
+# en cacherait le bas à la caméra.
 EXTRA_SIGNS = [
-    ('sign_sens_interdit', (2.0 + H + 0.06, 1.2 + H + 0.06), math.radians(135)),
+    ('sign_sens_interdit', (2.12, 1.27), math.radians(135)),
 ]
 # Approches sans panneau « de face » mais utiles au dataset : le sens interdit de J3
 # est vu en descendant la voie du milieu (vers le sud).
@@ -133,14 +151,73 @@ def junction_edges(name, center, closed):
     return [line_box(f'{name}_{s}', *sides[s], extend=LINE_WIDTH) for s in closed]
 
 
-def sign_pose(junction, travel, back, lateral):
-    """Pose d'un panneau à droite de la route, avant l'intersection, face au robot."""
+def wall_box(name, p0, p1, extend=0.0):
+    """Mur (collision + visuel) dont l'axe va de p0 à p1, prolongé de extend."""
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    length = math.hypot(dx, dy) + extend
+    yaw = math.atan2(dy, dx)
+    cx, cy = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
+    geom = f'<geometry><box><size>{length:.4f} {WALL_THICKNESS} {WALL_HEIGHT}</size></box></geometry>'
+    return f"""
+        <collision name="{name}_c">
+          <pose>{cx:.4f} {cy:.4f} {WALL_HEIGHT / 2:.4f} 0 0 {yaw:.4f}</pose>
+          {geom}
+        </collision>
+        <visual name="{name}_v">
+          <pose>{cx:.4f} {cy:.4f} {WALL_HEIGHT / 2:.4f} 0 0 {yaw:.4f}</pose>
+          {geom}
+          <material><ambient>{WALL_COLOR}</ambient><diffuse>{WALL_COLOR}</diffuse></material>
+        </visual>"""
+
+
+W = H + WALL_THICKNESS / 2      # axe des murs, depuis le centre de la route
+
+
+def straight_walls(name, p0, p1):
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    n = math.hypot(dx, dy)
+    nx, ny = -dy / n, dx / n
+    out = []
+    for side, s in (('l', 1), ('r', -1)):
+        a = (p0[0] + nx * s * W, p0[1] + ny * s * W)
+        b = (p1[0] + nx * s * W, p1[1] + ny * s * W)
+        # prolongé d'une épaisseur : les angles avec les murs voisins sont fermés
+        out.append(wall_box(f'mur_{name}_{side}', a, b, extend=WALL_THICKNESS))
+    return out
+
+
+def arc_walls(name, center, radius, a0, a1):
+    out = []
+    for side, r in (('in', radius - W), ('out', radius + W)):
+        pts = []
+        for i in range(ARC_STEPS + 1):
+            a = math.radians(a0 + (a1 - a0) * i / ARC_STEPS)
+            pts.append((center[0] + r * math.cos(a), center[1] + r * math.sin(a)))
+        for i in range(ARC_STEPS):
+            out.append(wall_box(f'mur_{name}_{side}_{i}', pts[i], pts[i + 1],
+                                extend=WALL_THICKNESS))
+    return out
+
+
+def junction_walls(name, center, closed):
+    cx, cy = center
+    sides = {
+        'east': ((cx + W, cy - H), (cx + W, cy + H)),
+        'west': ((cx - W, cy - H), (cx - W, cy + H)),
+        'north': ((cx - H, cy + W), (cx + H, cy + W)),
+        'south': ((cx - H, cy - W), (cx + H, cy - W)),
+    }
+    return [wall_box(f'mur_{name}_{s}', *sides[s], extend=2 * WALL_THICKNESS) for s in closed]
+
+
+def sign_pose(junction, travel, back):
+    """Pose d'un panneau fixé au mur de droite, avant l'intersection, face au robot."""
     cx, cy = JUNCTIONS[junction]['center']
     dx, dy = travel
     rx, ry = dy, -dx                      # droite du robot
     d = H + back
-    x = cx - dx * d + rx * (H + lateral)
-    y = cy - dy * d + ry * (H + lateral)
+    x = cx - dx * d + rx * SIGN_LATERAL
+    y = cy - dy * d + ry * SIGN_LATERAL
     yaw = math.atan2(-dy, -dx)            # la face (+X du modèle) regarde le robot
     return x, y, yaw
 
@@ -163,7 +240,21 @@ def build_world():
     for name, j in JUNCTIONS.items():
         visuals += junction_edges(name, j['center'], j['closed'])
 
-    walls = ''
+    side_walls = []
+    for name, (p0, p1) in STRAIGHTS.items():
+        side_walls += straight_walls(name, p0, p1)
+    for name, (c, r, a0, a1) in ARCS.items():
+        side_walls += arc_walls(name, c, r, a0, a1)
+    for name, j in JUNCTIONS.items():
+        side_walls += junction_walls(name, j['center'], j['closed'])
+
+    walls = f"""
+    <!-- Murs latéraux de la route (suivi de couloir par LiDAR) -->
+    <model name="circuit_walls">
+      <static>true</static>
+      <link name="link">{''.join(side_walls)}
+      </link>
+    </model>"""
     for name, w in WALLS.items():
         (wx, wy), (sx, sy, sz) = w['center'], w['size']
         walls += f"""
@@ -174,15 +265,15 @@ def build_world():
         <collision name="collision"><geometry><box><size>{sx} {sy} {sz}</size></box></geometry></collision>
         <visual name="visual">
           <geometry><box><size>{sx} {sy} {sz}</size></box></geometry>
-          <material><ambient>0.7 0.35 0.1 1</ambient><diffuse>0.7 0.35 0.1 1</diffuse></material>
+          <material><ambient>{WALL_COLOR}</ambient><diffuse>{WALL_COLOR}</diffuse></material>
         </visual>
       </link>
     </model>"""
 
     signs = ''
     counts = {}
-    for model, junction, travel, back, lateral in SIGNS:
-        x, y, yaw = sign_pose(junction, travel, back, lateral)
+    for model, junction, travel, back in SIGNS:
+        x, y, yaw = sign_pose(junction, travel, back)
         if model == 'traffic_light':
             # nom = traffic_light_<J>_<état> : le nœud traffic_light_sim le remplace
             # par le modèle de l'autre état (voir params/traffic_lights.yaml)
@@ -275,9 +366,9 @@ def traffic_lights_yaml():
              'world: circuit',
              f'initial_state: {TRAFFIC_LIGHT_STATE}',
              'lights:']
-    for model, junction, travel, back, lateral in SIGNS:
+    for model, junction, travel, back in SIGNS:
         if model == 'traffic_light':
-            x, y, yaw = sign_pose(junction, travel, back, lateral)
+            x, y, yaw = sign_pose(junction, travel, back)
             lines.append(f'  - {{junction: {junction}, x: {x:.4f}, y: {y:.4f}, yaw: {yaw:.4f}}}')
     return '\n'.join(lines) + '\n'
 
@@ -290,7 +381,7 @@ def dataset_views_yaml():
     roads : lignes droites de la ligne centrale, pour des vues sans panneau proche.
     """
     seen, approaches = set(), []
-    for _, junction, travel, _, _ in SIGNS:
+    for _, junction, travel, _ in SIGNS:
         seen.add((junction, tuple(travel)))
     for junction, travel in DATASET_EXTRA_APPROACHES:
         seen.add((junction, tuple(travel)))

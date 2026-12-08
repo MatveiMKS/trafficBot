@@ -89,7 +89,7 @@ class DatasetCollector(Node):
         p('robot_model', 'turtlebot3_burger_pi_cam')
         # seuils des labels : tout panneau reconnaissable dans l'image est annoté
         p('camera_offset', [0.0836, 0.0, 0.129])
-        p('sign_center_z', 0.15)
+        p('sign_center_z', 0.27)       # centre de la face (scripts/gen_signs.py)
         p('max_distance', 3.0)
         p('max_view_angle_deg', 80.0)
         # un panneau reconnaissable mais non annoté apprendrait au modèle que c'est du
