@@ -52,7 +52,7 @@ ARCS = {
     'virage_so': ((0.5, 0.5), 0.5, 180.0, 270.0),
 }
 WALLS = {
-    'mur_voie_est': {'center': (3.05, 1.2), 'size': (0.05, 0.40, 0.15)},
+    'mur_voie_est': {'center': (3.05, 1.2), 'size': (0.05, 0.40, 0.25)},
 }
 
 # Panneaux : (modèle, intersection, direction de déplacement du robot qui arrive,
