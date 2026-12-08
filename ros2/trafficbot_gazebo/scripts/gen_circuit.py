@@ -70,6 +70,9 @@ SIGNS = [
 EXTRA_SIGNS = [
     ('sign_sens_interdit', (2.0 + H + 0.06, 1.2 + H + 0.06), math.radians(135)),
 ]
+# Approches sans panneau « de face » mais utiles au dataset : le sens interdit de J3
+# est vu en descendant la voie du milieu (vers le sud).
+DATASET_EXTRA_APPROACHES = [('J3', (0, -1))]
 TRAFFIC_LIGHT_STATE = 'rouge'   # feu allumé au démarrage
 SPAWN = (1.0, 0.0, 0.0)          # x, y, yaw
 
@@ -279,6 +282,32 @@ def traffic_lights_yaml():
     return '\n'.join(lines) + '\n'
 
 
+def dataset_views_yaml():
+    """Points de vue pour scripts/dataset_collector.py.
+
+    approaches : arrivée sur une intersection (centre, direction de déplacement) ;
+    le robot est placé sur l'axe de la route, avant le bord de l'intersection.
+    roads : lignes droites de la ligne centrale, pour des vues sans panneau proche.
+    """
+    seen, approaches = set(), []
+    for _, junction, travel, _, _ in SIGNS:
+        seen.add((junction, tuple(travel)))
+    for junction, travel in DATASET_EXTRA_APPROACHES:
+        seen.add((junction, tuple(travel)))
+    for junction, travel in sorted(seen):
+        cx, cy = JUNCTIONS[junction]['center']
+        approaches.append(f'  - {{junction: {junction}, x: {cx}, y: {cy}, '
+                          f'dx: {travel[0]}, dy: {travel[1]}}}')
+    roads = [f'  - {{name: {n}, x0: {p0[0]:.4g}, y0: {p0[1]:.4g}, x1: {p1[0]:.4g}, y1: {p1[1]:.4g}}}'
+             for n, (p0, p1) in STRAIGHTS.items()]
+    return '\n'.join([
+        '# Généré par scripts/gen_circuit.py : points de vue du collecteur de dataset.',
+        'world: circuit',
+        f'road_half_width: {H}',
+        'approaches:', *approaches,
+        'roads:', *roads]) + '\n'
+
+
 if __name__ == '__main__':
     here = os.path.dirname(os.path.abspath(__file__))
     out = os.path.join(here, '..', 'worlds', 'circuit.sdf')
@@ -286,4 +315,6 @@ if __name__ == '__main__':
         f.write(build_world())
     with open(os.path.join(here, '..', 'params', 'traffic_lights.yaml'), 'w') as f:
         f.write(traffic_lights_yaml())
+    with open(os.path.join(here, '..', 'params', 'dataset_views.yaml'), 'w') as f:
+        f.write(dataset_views_yaml())
     print(f'Écrit : {os.path.normpath(out)}  (spawn conseillé : x={SPAWN[0]} y={SPAWN[1]} yaw={SPAWN[2]})')
