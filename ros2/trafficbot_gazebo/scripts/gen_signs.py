@@ -42,8 +42,10 @@ MODELS = os.path.join(PKG, 'models')
 
 SIGN_SIZE = 0.10          # taille visible des panneaux (diamètre / entre plats), m
 LIGHT_WIDTH = 0.08        # largeur du feu, m (hauteur selon le SVG 200 x 312)
-CENTER_Z = 0.15           # hauteur du centre (caméra à ~0,13 m)
-POLE_RADIUS = 0.004
+# Hauteur du centre de la face. Les panneaux sont fixés contre la face intérieure
+# des murs (25 cm), au-dessus du robot (19 cm) : bas des panneaux à 22 cm, bas du
+# feu à 21 cm. Visibles par la caméra (13 cm) de loin jusqu'à ~35 cm.
+CENTER_Z = 0.27
 FACE_THICK = 0.003
 TEX_HEIGHT = 512          # résolution de texture (hauteur en px)
 SHAPE_FILL = 0.97         # dans les SVG 200 px, la forme occupe 3..197 px
@@ -121,26 +123,14 @@ def write_obj(mesh_dir, name, pts, cw, ch):
                 f'newmtl {name}_back\nKa 0.5 0.5 0.5\nKd 0.55 0.55 0.55\nKs 0 0 0\n')
 
 
-def model_sdf(name, face_bottom):
+def model_sdf(name):
+    # Pas de mât ni de collision : le panneau est fixé au mur, au-dessus du robot et
+    # du plan du LiDAR. Origine du modèle au sol, face à CENTER_Z.
     return f"""<?xml version="1.0"?>
 <sdf version="1.6">
   <model name="{name}">
     <static>true</static>
     <link name="link">
-      <collision name="pole_collision">
-        <pose>-0.006 0 {face_bottom / 2:.4f} 0 0 0</pose>
-        <geometry><cylinder><radius>{POLE_RADIUS}</radius><length>{face_bottom:.4f}</length></cylinder></geometry>
-      </collision>
-      <visual name="pole">
-        <pose>-0.006 0 {face_bottom / 2:.4f} 0 0 0</pose>
-        <geometry><cylinder><radius>{POLE_RADIUS}</radius><length>{face_bottom:.4f}</length></cylinder></geometry>
-        <material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.6 0.6 0.6 1</diffuse></material>
-      </visual>
-      <visual name="base">
-        <pose>-0.006 0 0.002 0 0 0</pose>
-        <geometry><cylinder><radius>0.02</radius><length>0.004</length></cylinder></geometry>
-        <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material>
-      </visual>
       <visual name="face">
         <pose>0 0 {CENTER_Z} 0 0 0</pose>
         <geometry><mesh><uri>model://{name}/meshes/{name}.obj</uri></mesh></geometry>
@@ -178,9 +168,8 @@ if __name__ == '__main__':
             cw = ch = SIGN_SIZE / SHAPE_FILL   # la forme visible fait SIGN_SIZE
         write_obj(mesh_dir, name, outline(shape, cw, ch), cw, ch)
 
-        visible_h = ch if shape == 'rect' else SIGN_SIZE
         with open(os.path.join(root, 'model.sdf'), 'w') as f:
-            f.write(model_sdf(name, CENTER_Z - visible_h / 2))
+            f.write(model_sdf(name))
         with open(os.path.join(root, 'model.config'), 'w') as f:
             f.write(model_config(name, svg))
         print(f'écrit {name} ({cw * 100:.1f} x {ch * 100:.1f} cm de canevas)')

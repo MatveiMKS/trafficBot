@@ -31,6 +31,19 @@ def robot_nodes(context):
     with open(urdf_path, 'r') as f:
         robot_desc = f.read()
 
+    # L'URDF du prof ne définit aucun frottement : Gazebo applique mu = 1 partout, y
+    # compris au patin arrière fixe (caster_back_link), qui frotte alors comme une roue
+    # bloquée et empêche le robot de tourner d'un côté quand il avance. Pour la
+    # simulation seulement, on donne au patin un frottement faible (comme le modèle
+    # TurtleBot3 de ROBOTIS). caster_friction:='' garde l'URDF tel quel.
+    caster_mu = LaunchConfiguration('caster_friction').perform(context).strip()
+    spawn_desc = robot_desc
+    if caster_mu:
+        patch = (f'  <gazebo reference="caster_back_link">\n'
+                 f'    <mu1>{float(caster_mu)}</mu1>\n    <mu2>{float(caster_mu)}</mu2>\n'
+                 f'  </gazebo>\n</robot>')
+        spawn_desc = robot_desc[:robot_desc.rindex('</robot>')] + patch
+
     rsp = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
@@ -43,7 +56,7 @@ def robot_nodes(context):
         output='screen',
         arguments=[
             '-name', model,
-            '-file', urdf_path,
+            '-string', spawn_desc,
             '-x', LaunchConfiguration('x').perform(context),
             '-y', LaunchConfiguration('y').perform(context),
             '-z', '0.01',
@@ -111,6 +124,8 @@ def generate_launch_description():
         DeclareLaunchArgument('ground_truth', default_value='true',
                               description='Publier /traffic/detections depuis Gazebo '
                                           '(false quand le vrai détecteur tourne)'),
+        DeclareLaunchArgument('caster_friction', default_value='0.01',
+                              description="Frottement du patin arrière en simulation ('' : URDF du prof tel quel)"),
         DeclareLaunchArgument('x', default_value='1.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('yaw', default_value='0.0'),

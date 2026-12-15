@@ -2,4 +2,4 @@
 world: circuit
 initial_state: rouge
 lights:
-  - {junction: J2, x: 2.2100, y: 2.6300, yaw: 0.0000}
+  - {junction: J2, x: 2.2100, y: 2.5000, yaw: 0.0000}
