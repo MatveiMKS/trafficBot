@@ -19,10 +19,13 @@ flowchart LR
     bt -- /traffic/branch_choice --> lane
     bt -- /traffic/forbidden_branches --> lane
     bt -- action /u_turn --> ut[serveur de demi-tour]
-    lane -- /cmd_vel --> robot[Robot]
+    bt -- /decision/state --> mux[cmd_vel_mux]
+    lane -- /cmd_vel/corridor --> mux
+    ut -- /cmd_vel/u_turn --> mux
+    mux -- /cmd_vel --> robot[Robot]
 ```
 
-La décision ne publie pas sur `/cmd_vel` : le suivi de couloir garde la commande et obéit à `/decision/state`. La règle d'arbitrage exacte est l'objet de l'issue 3.1 (#9).
+La décision ne publie pas sur `/cmd_vel`. Le nœud `cmd_vel_mux` est le seul à le faire : selon `/decision/state`, il recopie la commande du suivi de couloir ou du demi-tour, ou arrête le robot (voir [Arbitrage de /cmd_vel](#arbitrage-de-cmd_vel)).
 
 Le circuit est délimité par des murs latéraux (cartons en réel) à hauteur du LiDAR. Le suivi de couloir publie les ouvertures qu'il voit sur `/traffic/openings`.
 
@@ -134,7 +137,7 @@ Les interdictions sont oubliées à la sortie de l'intersection et après un dem
 
 | Topic | Type | QoS | Contenu |
 | --- | --- | --- | --- |
-| `/decision/state` (*proposé*) | `std_msgs/String` | transient local | nom de l'action active, publié à chaque changement |
+| `/decision/state` (*proposé*) | `std_msgs/String` | transient local | nom de l'action active, republié à chaque tick (20 Hz) : sert aussi de signal de vie au mux |
 | `/traffic/branch_choice` (*proposé*) | `std_msgs/String` | transient local | `gauche`, `tout_droit` ou `droite`, publié en entrant dans `CHOIX_BRANCHE` |
 | `/traffic/forbidden_branches` (*proposé*) | `std_msgs/String` | transient local | branches interdites séparées par des virgules (`droite,tout_droit`), vide si aucune |
 | `/decision/tree` | `std_msgs/String` | transient local | dessin de l'arbre avec l'état de chaque nœud, publié à chaque changement (débogage, à afficher dans Foxglove) |
@@ -155,6 +158,47 @@ float32 angle_restant   # retour pendant la manœuvre
 ```
 
 L'arbre envoie le but en entrant dans `DEMI_TOUR` et passe à la suite quand le résultat arrive. Tant que le serveur (#8) n'existe pas, il simule une manœuvre de `duree_demi_tour_simule` secondes.
+
+## Arbitrage de /cmd_vel
+
+Le nœud `cmd_vel_mux` (`trafficbot_decision`) est le **seul** publieur de `/cmd_vel`. Les nœuds qui conduisent publient sur leur propre topic (remappé dans le launch) et le mux choisit, à 20 Hz, laquelle des commandes passe :
+
+| `/decision/state` | Commande publiée sur `/cmd_vel` |
+| --- | --- |
+| `SUIVRE` | celle de `/cmd_vel/corridor` (suivi de couloir, #5) |
+| `CHOIX_BRANCHE` | celle de `/cmd_vel/corridor` (le suivi longe la branche choisie, #10) |
+| `ARRET_STOP`, `ATTENTE_FEU` | vitesse nulle |
+| `DEMI_TOUR` | celle de `/cmd_vel/u_turn` (serveur `/u_turn`, #8) |
+| autre | vitesse nulle (état inconnu) |
+
+Quand l'action change, le mux publie aussitôt, sans attendre le cycle suivant : l'arrêt au stop est immédiat.
+
+### Sécurité
+
+- **Décision muette** : vitesse nulle si `/decision/state` n'a rien publié depuis `timeout_etat` (0,5 s). Le behavior tree republie l'état à chaque tick, ce silence veut donc dire que la décision est plantée.
+- **Source muette** : vitesse nulle si la source active n'a rien publié depuis `timeout_source` (0,5 s).
+- **Commandes périmées** : quand la source change (par exemple `ARRET_STOP` → `SUIVRE`), les commandes reçues avant sont ignorées ; le robot repart au premier message frais. `SUIVRE` ↔ `CHOIX_BRANCHE` garde la même source, sans coupure.
+- Vitesse nulle au démarrage, avant le premier état, et à l'arrêt du nœud.
+
+### Demi-tour simulé
+
+Tant que personne ne publie sur `/cmd_vel/u_turn` (serveur #8 pas lancé), le behavior tree simule un demi-tour de `duree_demi_tour_simule` (3 s) et le mux fait pivoter le robot sur place à `vitesse_demi_tour_simule` (π/3 rad/s), soit 180° en 3 s. Dès que le serveur publie, le mux recopie sa commande. `demi_tour_simule: false` coupe ce mode.
+
+### Topics du mux
+
+| Topic | Sens | Type | QoS |
+| --- | --- | --- | --- |
+| `/decision/state` | entrée | `std_msgs/String` | transient local, depth 1 |
+| `/cmd_vel/corridor` | entrée | `geometry_msgs/Twist` | reliable, depth 10 |
+| `/cmd_vel/u_turn` | entrée | `geometry_msgs/Twist` | reliable, depth 10 |
+| `/cmd_vel` | sortie | `geometry_msgs/Twist` | reliable, depth 10 |
+| `/cmd_vel_mux/source` | sortie (débogage) | `std_msgs/String` | transient local, publié à chaque changement |
+
+`/cmd_vel_mux/source` dit ce qui passe : `corridor`, `u_turn`, `demi_tour_simule`, `zero` (stop, feu), `zero_timeout_etat`, `zero_timeout_source`, `zero_etat_inconnu`, `demarrage`, `arret_noeud`.
+
+Remappings à faire dans les launchs : `corridor_follower` `/cmd_vel` → `/cmd_vel/corridor`, serveur `/u_turn` `/cmd_vel` → `/cmd_vel/u_turn`.
+
+Paramètres dans `config/cmd_vel_mux.yaml` : `frequence` (20 Hz), `timeout_etat` (0,5 s), `timeout_source` (0,5 s), `demi_tour_simule` (`true`), `vitesse_demi_tour_simule` (1,047 rad/s).
 
 ## Paramètres
 
@@ -184,6 +228,8 @@ Tous dans `ros2/trafficbot_decision/config/decision.yaml`.
 | `arbre.py` | nœuds de l'arbre, `construire_arbre`, `DecisionBT` (tick + sorties) |
 | `decision_node.py` | nœud ROS : abonnements, tick à 20 Hz, publications, client `/u_turn` |
 | `fake_detections.py` | fausses entrées au clavier pour tester sans caméra |
+| `mux.py` | arbitrage de `/cmd_vel` (sans ROS) |
+| `cmd_vel_mux.py` | nœud ROS du mux : abonnements, publication à 20 Hz |
 
 ## Tester
 
@@ -213,11 +259,19 @@ Exemple : `stop` fait passer en `ARRET_STOP` puis revenir en `SUIVRE` 3 s plus t
 
 Dans Gazebo, `test/scenarios_gazebo.sh` pose le robot devant le stop de J1, le feu de J2, le sens interdit de J3 et le mur de la voie est (avec et sans ouverture), et affiche les actions choisies.
 
+Simulation complète (Gazebo, détecteur vérité terrain, feu, behavior tree, mux et suivi de couloir s'il est compilé) :
+
+```bash
+ros2 launch trafficbot_decision simulation.launch.py
+ros2 topic echo /cmd_vel_mux/source   # ce qui commande le robot
+```
+
+Le test de bout en bout du mux tourne avec `colcon test --packages-select trafficbot_decision`.
+
 Avec Gazebo, lancer `fake_detections` avec `--ros-args -p publier_scan:=false` pour ne pas écraser le vrai `/scan`. Pour voir l'arbre vivre : `ros2 topic echo /decision/tree --field data` ou un panneau texte dans Foxglove.
 
 ## Hors de cette issue
 
-- Arbitrage de `/cmd_vel` entre la décision et le suivi de couloir : #9.
 - Prise effective de la branche à l'intersection : #10.
 - Serveur de l'action `/u_turn` : #8.
 - Publication de `/traffic/openings` par le suivi de couloir : #5.
