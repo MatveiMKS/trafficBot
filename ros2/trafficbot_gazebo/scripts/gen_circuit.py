@@ -4,16 +4,18 @@
 Usage : python3 scripts/gen_circuit.py   (depuis trafficbot_gazebo/, sans dépendance)
 Les modèles de panneaux viennent de scripts/gen_signs.py (dossier models/).
 
-Plan du circuit v2 (mètres, vue de dessus, le robot tourne dans le sens trigo) :
+Plan du circuit (mètres, vue de dessus, le robot tourne dans le sens trigo). Le plan
+de base mesure 4 x 2,4 m, route de 30 cm ; K = 2 l'agrandit : 8 x 4,8 m, route de
+60 cm (plus de trois fois la largeur du Burger), virages de 1 m de rayon.
 
-   y=2.4    ╭──────────J2──────────╮      J2 : feu (venant de l'est, de l'autre côté),
+   y=4.8    ╭──────────J2──────────╮      J2 : feu (venant de l'est, de l'autre côté),
             │           │          │           interdit_droite (venant du sud)
-   y=1.2    │           J3────┤mur │      J3 : sens_interdit à l'entrée de la voie est
+   y=2.4    │           J3────┤mur │      J3 : sens_interdit à l'entrée de la voie est
             │           │          │
-   y=0      ╰─────●────J1──────────╯      J1 : stop + interdit_gauche (venant de l'ouest),
-           x=0   1.0   2.0        4.0           interdit_droite (venant du nord)
+   y=0      ╰─────●────J1──────────╯      J1 : stop, interdit_gauche au-dessus (venant de
+           x=0   2.0   4.0        8.0           l'ouest) ; interdit_droite (venant du nord)
 
-   ● départ du robot : (1.0, 0), cap +x
+   ● départ du robot : (2.0, 0), cap +x
 
 Murs (#26) : la route est bordée de murs de 25 cm des deux côtés (suivi de couloir
 par LiDAR, à 18,2 cm du sol), ouverts aux intersections, fermés au bout de la voie
@@ -24,12 +26,15 @@ robot (bas du panneau à 22 cm, robot haut de 19 cm). Ils débordent de 10 cm su
 couloir : aucun mur ne les cache à la caméra (13 cm) et le LiDAR passe dessous.
 Les panneaux sont avant l'intersection ; le feu est de l'autre côté (après le bord
 opposé), pour rester visible du robot arrêté à l'entrée de l'intersection.
+Plusieurs panneaux au même endroit sont superposés (un niveau = 12 cm de plus), pas
+placés l'un devant l'autre : le second ne cache pas le premier.
 """
 
 import math
 import os
 
-ROAD_HALF_WIDTH = 0.15   # route de 30 cm (Burger : 14 cm de large)
+K = 2.0                  # agrandissement du plan de base (route de 30 cm)
+ROAD_HALF_WIDTH = 0.15 * K   # route de 60 cm (Burger : 18 cm de large)
 LINE_WIDTH = 0.02        # ruban de 19-20 mm
 LINE_HEIGHT = 0.002
 ARC_STEPS = 16           # segments par quart de cercle
@@ -37,72 +42,75 @@ H = ROAD_HALF_WIDTH
 WALL_THICKNESS = 0.02    # carton
 WALL_HEIGHT = 0.25       # 22 à 25 cm (#26) : LiDAR du Burger à 18,2 cm du sol
 WALL_COLOR = '0.62 0.47 0.30 1'
-# Centre de la face des panneaux à 10 cm du centre de la route : la face (10 cm de
-# large) va de 5 cm à 15 cm, son bord touche la face intérieure du mur.
-SIGN_LATERAL = 0.10
+# Face des panneaux (10 cm de large) contre la face intérieure du mur : son centre est
+# à 5 cm du mur. Un niveau de superposition ajoute 12 cm (10 cm de panneau + 2 cm).
+SIGN_LATERAL = H - 0.05
+SIGN_LEVEL_HEIGHT = 0.12
 
 # Intersections : centre et côtés sans sortie (bordés d'une ligne et d'un mur)
 JUNCTIONS = {
-    'J1': {'center': (2.0, 0.0), 'closed': ['south']},
-    'J2': {'center': (2.0, 2.4), 'closed': ['north']},
-    'J3': {'center': (2.0, 1.2), 'closed': ['west']},
+    'J1': {'center': (2.0 * K, 0.0), 'closed': ['south']},
+    'J2': {'center': (2.0 * K, 2.4 * K), 'closed': ['north']},
+    'J3': {'center': (2.0 * K, 1.2 * K), 'closed': ['west']},
 }
 
 # Lignes droites de la ligne centrale, s'arrêtant au bord des intersections
 STRAIGHTS = {
-    'bas_ouest': ((0.5, 0.0), (2.0 - H, 0.0)),
-    'bas_est': ((2.0 + H, 0.0), (3.5, 0.0)),
-    'droite': ((4.0, 0.5), (4.0, 1.9)),
-    'haut_est': ((3.5, 2.4), (2.0 + H, 2.4)),
-    'haut_ouest': ((2.0 - H, 2.4), (0.5, 2.4)),
-    'gauche': ((0.0, 1.9), (0.0, 0.5)),
-    'milieu_sud': ((2.0, H), (2.0, 1.2 - H)),
-    'milieu_nord': ((2.0, 1.2 + H), (2.0, 2.4 - H)),
-    'voie_est': ((2.0 + H, 1.2), (3.0, 1.2)),     # voie fermée, en sens interdit
+    'bas_ouest': ((0.5 * K, 0.0), (2.0 * K - H, 0.0)),
+    'bas_est': ((2.0 * K + H, 0.0), (3.5 * K, 0.0)),
+    'droite': ((4.0 * K, 0.5 * K), (4.0 * K, 1.9 * K)),
+    'haut_est': ((3.5 * K, 2.4 * K), (2.0 * K + H, 2.4 * K)),
+    'haut_ouest': ((2.0 * K - H, 2.4 * K), (0.5 * K, 2.4 * K)),
+    'gauche': ((0.0, 1.9 * K), (0.0, 0.5 * K)),
+    'milieu_sud': ((2.0 * K, H), (2.0 * K, 1.2 * K - H)),
+    'milieu_nord': ((2.0 * K, 1.2 * K + H), (2.0 * K, 2.4 * K - H)),
+    'voie_est': ((2.0 * K + H, 1.2 * K), (3.0 * K, 1.2 * K)),   # voie fermée, en sens interdit
 }
 # nom : (centre, rayon, angle départ, angle fin) en degrés, sens trigo
 ARCS = {
-    'virage_se': ((3.5, 0.5), 0.5, -90.0, 0.0),
-    'virage_ne': ((3.5, 1.9), 0.5, 0.0, 90.0),
-    'virage_no': ((0.5, 1.9), 0.5, 90.0, 180.0),
-    'virage_so': ((0.5, 0.5), 0.5, 180.0, 270.0),
+    'virage_se': ((3.5 * K, 0.5 * K), 0.5 * K, -90.0, 0.0),
+    'virage_ne': ((3.5 * K, 1.9 * K), 0.5 * K, 0.0, 90.0),
+    'virage_no': ((0.5 * K, 1.9 * K), 0.5 * K, 90.0, 180.0),
+    'virage_so': ((0.5 * K, 0.5 * K), 0.5 * K, 180.0, 270.0),
 }
 # Murs isolés (en plus des murs latéraux) : fin de la voie est
 WALLS = {
-    'mur_voie_est': {'center': (3.0 + WALL_THICKNESS / 2, 1.2),
+    'mur_voie_est': {'center': (3.0 * K + WALL_THICKNESS / 2, 1.2 * K),
                      'size': (WALL_THICKNESS, 2 * (H + WALL_THICKNESS), WALL_HEIGHT)},
 }
 
 # Panneaux : (modèle, intersection, direction de déplacement du robot qui arrive,
-#             recul le long de la route en m)
+#             recul le long de la route en m, niveau de superposition)
 # Le panneau est fixé au mur de droite, face au robot. Recul >= 0 : avant
 # l'intersection. Recul < 0 : de l'autre côté de l'intersection, à |recul| m après
 # son bord (comme un feu de l'autre côté du carrefour) : le robot arrêté à l'entrée
 # le voit encore. Le feu de J2 est juste après le coin (centre 4 cm après le bord,
-# la moitié de sa largeur) ; la décision s'arrête à distance_arret_feu (0,50 m) de
+# la moitié de sa largeur) ; la décision s'arrête à distance_arret_feu (0,80 m) de
 # lui, avant l'intersection, car plus près son haut sort de l'image.
+# Deux panneaux au même endroit : niveau 0 en bas, niveau 1 au-dessus (le stop, qui
+# doit être vu de près, reste en bas).
 SIGNS = [
-    ('sign_interdit_gauche', 'J1', (1, 0), 0.25),
-    ('sign_stop', 'J1', (1, 0), 0.06),
-    ('sign_interdit_droite', 'J1', (0, -1), 0.06),
-    ('traffic_light', 'J2', (-1, 0), -0.04),
-    ('sign_interdit_droite', 'J2', (0, 1), 0.06),
+    ('sign_stop', 'J1', (1, 0), 0.06, 0),
+    ('sign_interdit_gauche', 'J1', (1, 0), 0.06, 1),
+    ('sign_interdit_droite', 'J1', (0, -1), 0.06, 0),
+    ('traffic_light', 'J2', (-1, 0), -0.04, 0),
+    ('sign_interdit_droite', 'J2', (0, 1), 0.06, 0),
 ]
 # Sens interdit : dans l'intersection J3, côté voie est, au-dessus du robot,
 # tourné vers le nord-ouest pour être vu de face par le robot qui descend la voie
-# du milieu. Placé en deçà du mur est de la voie du milieu (x < 2,15), qui sinon
-# en cacherait le bas à la caméra.
+# du milieu. Placé en deçà du mur est de la voie du milieu, qui sinon en cacherait
+# le bas à la caméra.
 EXTRA_SIGNS = [
-    ('sign_sens_interdit', (2.12, 1.27), math.radians(135)),
+    ('sign_sens_interdit', (2.0 * K + H - 0.13, 1.2 * K + 0.15), math.radians(135)),
 ]
 # Approches sans panneau « de face » mais utiles au dataset : le sens interdit de J3
 # est vu en descendant la voie du milieu (vers le sud).
 DATASET_EXTRA_APPROACHES = [('J3', (0, -1))]
 TRAFFIC_LIGHT_STATE = 'rouge'   # feu allumé au démarrage
-SPAWN = (1.0, 0.0, 0.0)          # x, y, yaw
+SPAWN = (1.0 * K, 0.0, 0.0)      # x, y, yaw
 
-GROUND_CENTER = (2.0, 1.2)
-GROUND_SIZE = (5.6, 4.2)
+GROUND_CENTER = (2.0 * K, 1.2 * K)
+GROUND_SIZE = (5.6 * K, 4.2 * K)
 
 
 def line_box(name, p0, p1, extend=0.0):
@@ -232,12 +240,12 @@ def sign_pose(junction, travel, back):
     return x, y, yaw
 
 
-def include(model, name, x, y, yaw):
+def include(model, name, x, y, yaw, z=0.0):
     return f"""
     <include>
       <uri>model://{model}</uri>
       <name>{name}</name>
-      <pose>{x:.4f} {y:.4f} 0 0 0 {yaw:.4f}</pose>
+      <pose>{x:.4f} {y:.4f} {z:.4f} 0 0 {yaw:.4f}</pose>
     </include>"""
 
 
@@ -282,7 +290,7 @@ def build_world():
 
     signs = ''
     counts = {}
-    for model, junction, travel, back in SIGNS:
+    for model, junction, travel, back, level in SIGNS:
         x, y, yaw = sign_pose(junction, travel, back)
         if model == 'traffic_light':
             # nom = traffic_light_<J>_<état> : le nœud traffic_light_sim le remplace
@@ -294,7 +302,7 @@ def build_world():
         name = f'{model}_{junction}'
         if counts[model] > 1:
             name += f'_{counts[model]}'
-        signs += include(model, name, x, y, yaw)
+        signs += include(model, name, x, y, yaw, z=level * SIGN_LEVEL_HEIGHT)
     for model, (x, y), yaw in EXTRA_SIGNS:
         signs += include(model, f'{model}_extra', x, y, yaw)
 
@@ -376,7 +384,7 @@ def traffic_lights_yaml():
              'world: circuit',
              f'initial_state: {TRAFFIC_LIGHT_STATE}',
              'lights:']
-    for model, junction, travel, back in SIGNS:
+    for model, junction, travel, back, _ in SIGNS:
         if model == 'traffic_light':
             x, y, yaw = sign_pose(junction, travel, back)
             lines.append(f'  - {{junction: {junction}, x: {x:.4f}, y: {y:.4f}, yaw: {yaw:.4f}}}')
@@ -391,7 +399,7 @@ def dataset_views_yaml():
     roads : lignes droites de la ligne centrale, pour des vues sans panneau proche.
     """
     seen, approaches = set(), []
-    for _, junction, travel, _ in SIGNS:
+    for _, junction, travel, _, _ in SIGNS:
         seen.add((junction, tuple(travel)))
     for junction, travel in DATASET_EXTRA_APPROACHES:
         seen.add((junction, tuple(travel)))

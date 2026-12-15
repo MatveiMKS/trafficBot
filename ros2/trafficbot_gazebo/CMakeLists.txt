@@ -3,7 +3,7 @@ project(trafficbot_gazebo)
 
 find_package(ament_cmake REQUIRED)
 
-install(DIRECTORY launch worlds params models
+install(DIRECTORY launch worlds params models rviz
   DESTINATION share/${PROJECT_NAME}/
 )
 

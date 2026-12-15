@@ -28,7 +28,7 @@ ros2 launch trafficbot_gazebo circuit.launch.py
 | Argument | Défaut | Rôle |
 | --- | --- | --- |
 | `gui` | `true` | ouvrir la fenêtre Gazebo (`false` : serveur seul) |
-| `x`, `y`, `yaw` | `1.0`, `0.0`, `0.0` | position de départ du robot |
+| `x`, `y`, `yaw` | `1.0`, `0.0`, `0.0` | position de départ du robot (le circuit agrandi part en `2.0`, `0.0`, `0.0`) |
 | `model` | `turtlebot3_burger_pi_cam` | URDF de `turtlebot3_descriptions` |
 | `traffic_light_sim` | `true` | faire changer le feu (`false` : feu fixe au rouge) |
 | `caster_friction` | `0.01` | frottement du patin arrière du robot en simulation (`''` : URDF du prof tel quel, voir plus bas) |
@@ -45,23 +45,34 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard
 
 ## Circuit
 
-Boucle de 4 × 2,4 m avec une voie centrale et trois intersections en T. Couloir de 30 cm entre deux murs de 25 cm de haut et 2 cm d'épaisseur (cartons du circuit réel), ouverts aux intersections, suivant les virages, fermés au bout de la voie est. Le LiDAR du Burger est à 18,2 cm du sol : il voit les deux murs partout (15 cm de chaque côté au centre du couloir). Les lignes blanches au sol restent en décor. Le robot part en (1.0, 0), cap +x, et tourne dans le sens trigonométrique.
+Boucle de 8 × 4,8 m avec une voie centrale et trois intersections en T. Le plan de base (4 × 2,4 m, route de 30 cm) est agrandi par `K = 2` dans `gen_circuit.py` : **route de 60 cm** (plus de trois fois la largeur du Burger, 18 cm), virages de 1 m de rayon. Le couloir est bordé de murs de 25 cm de haut et 2 cm d'épaisseur (cartons du circuit réel), ouverts aux intersections, suivant les virages, fermés au bout de la voie est. Le LiDAR du Burger est à 18,2 cm du sol : il voit les deux murs partout (30 cm de chaque côté au centre du couloir). Les lignes blanches au sol restent en décor. Le robot part en (2.0, 0), cap +x, et tourne dans le sens trigonométrique.
 
 | Intersection | Arrivée | Panneaux |
 | --- | --- | --- |
-| J1 (2.0, 0) | de l'ouest | stop + interdit_gauche |
+| J1 (4.0, 0) | de l'ouest | stop, avec interdit_gauche juste au-dessus |
 | J1 | du nord | interdit_droite |
-| J2 (2.0, 2.4) | de l'est | feu (rouge au démarrage, puis alterne rouge / vert), **de l'autre côté de l'intersection**, au coin (x = 1,81) |
+| J2 (4.0, 4.8) | de l'est | feu (rouge au démarrage, puis alterne rouge / vert), **de l'autre côté de l'intersection**, au coin (x = 3,66) |
 | J2 | du sud | interdit_droite |
-| J3 (2.0, 1.2) | voie est, fermée par un mur | sens_interdit |
+| J3 (4.0, 2.4) | voie est, fermée par un mur | sens_interdit |
 
 ## Panneaux et feu
 
-Les panneaux font 10 cm et le feu 8 × 12,5 cm, centre à 27 cm du sol. Ils sont fixés contre la face intérieure du mur de droite, au-dessus du robot (bas des panneaux à 22 cm, robot haut de 19 cm) et débordent de 10 cm sur le couloir : aucun mur ne les cache à la caméra (13 cm) et le LiDAR passe dessous. Ils restent visibles dans l'image jusqu'à environ 35 cm. Le sens interdit de J3 est dans l'intersection, côté voie est. Le feu de J2 est **de l'autre côté de l'intersection**, juste après le coin (comme un feu de carrefour vu de face). Le robot s'arrête à 50 cm de lui (`distance_arret_feu`, voir `docs/BEHAVIOR_TREE.md`), environ 15 cm avant l'intersection : plus près, le haut du feu (27 cm du sol, caméra à 13 cm) sort de l'image. Il reste visible en entier pendant toute l'attente. Dans `scripts/gen_circuit.py`, un recul négatif dans `SIGNS` place un panneau après l'intersection. Pas de mât ni de collision. Les sources sont les SVG de `signs/` (`feu_rouge.svg` = rouge allumé, `feu_vert.svg` = vert allumé) ; les mêmes fichiers servent à imprimer les panneaux du circuit réel.
+Les panneaux font 10 cm et le feu 8 × 12,5 cm, centre à 27 cm du sol. Ils sont fixés contre la face intérieure du mur de droite, au-dessus du robot (bas des panneaux à 22 cm, robot haut de 19 cm) et débordent de 10 cm sur le couloir : aucun mur ne les cache à la caméra (13 cm) et le LiDAR passe dessous. Deux panneaux au même endroit sont **superposés**, pas placés l'un devant l'autre : le stop en bas (il doit être vu de près), interdit_gauche 12 cm plus haut. Aucun ne cache l'autre ; le panneau du haut est coupé par le haut de l'image à moins d'environ 70 cm. Un panneau contre le mur n'apparaît dans l'image qu'à plus de 45 cm (la route est large : le panneau est à 25 cm de l'axe). Le sens interdit de J3 est dans l'intersection, côté voie est. Le feu de J2 est **de l'autre côté de l'intersection**, juste après le coin (comme un feu de carrefour vu de face). Le robot s'arrête à 80 cm de lui (`distance_arret_feu` dans `trafficbot_decision/config/decision.yaml`), environ 15 cm avant l'intersection : plus près que 47 cm, le haut du feu sort de l'image. Dans `scripts/gen_circuit.py`, un recul négatif dans `SIGNS` place un panneau après l'intersection. Pas de mât ni de collision. Les sources sont les SVG de `signs/` (`feu_rouge.svg` = rouge allumé, `feu_vert.svg` = vert allumé) ; les mêmes fichiers servent à imprimer les panneaux du circuit réel.
 
 Comme interdit_gauche et interdit_droite ne diffèrent que par la flèche, **pas de retournement horizontal en augmentation de données**.
 
 Le feu simulé (`traffic_light_sim.py`, lancé par défaut) alterne rouge et vert avec une durée tirée entre `<état>_min` et `<état>_max` secondes (6 et 12 par défaut), remplace le modèle dans Gazebo et publie l'état sur `/traffic_light/state` (`std_msgs/String` : `rouge` | `vert`), comme le futur feu connecté. L'état publié ne change qu'une fois le modèle remplacé.
+
+## Suivre la vue du robot : RViz2
+
+RViz2 n'est pas obligatoire : il sert à **voir ce que le robot perçoit**, ce que la fenêtre Gazebo ne montre pas (Gazebo montre le monde, RViz montre les données ROS). La configuration fournie affiche l'image de la caméra (`/camera/image_raw`), le scan du LiDAR (`/scan`, en points orange : on voit ce que le suivi de couloir voit), le modèle du robot et une vue qui le suit.
+
+```bash
+ros2 launch trafficbot_gazebo rviz.launch.py          # en plus de la simulation
+ros2 launch trafficbot_gazebo rviz.launch.py use_sim_time:=false   # robot réel
+```
+
+Sans RViz : `ros2 run rqt_image_view rqt_image_view /camera/image_raw` pour l'image seule, ou dans la fenêtre Gazebo le menu à trois points puis « Image Display » ; pour que la vue Gazebo suive le robot, clic droit sur le robot dans l'arbre des entités puis « Follow ».
 
 ## Détecteur vérité terrain
 

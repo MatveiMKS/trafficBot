@@ -10,7 +10,7 @@ decision:
     # distance du panneau + marge_sans_jonction (odométrie).
     distance_armement: 1.0      # m
     marge_sans_jonction: 0.15   # m
-    distance_arret_feu: 0.50    # m, feu : arrêt à cette distance pour le voir en entier
+    distance_arret_feu: 0.80    # m, feu : arrêt à cette distance, avant l'intersection (route de 60 cm)
     focale_y: 1.155             # focale / hauteur d'image ; remplacée par /camera/camera_info
     hauteur_stop: 0.10          # m, panneau stop
     hauteur_feu: 0.125          # m, boîtier du feu
