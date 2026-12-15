@@ -4,6 +4,7 @@
     ros2 launch trafficbot_gazebo circuit.launch.py
     ros2 launch trafficbot_gazebo circuit.launch.py gui:=false      # sans fenêtre
     ros2 launch trafficbot_gazebo circuit.launch.py x:=2.5 y:=0.6 yaw:=1.57
+    ros2 launch trafficbot_gazebo circuit.launch.py world:=couloir_ferme   # autre monde de worlds/
 
 Topics ROS2 publiés : /camera/image_raw, /camera/camera_info, /scan, /odom,
 /imu, /tf, /joint_states, /clock, /traffic_light/state (rouge | vert),
@@ -20,7 +21,7 @@ from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
                             SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 
 
@@ -69,7 +70,7 @@ def robot_nodes(context):
 def generate_launch_description():
     pkg = get_package_share_directory('trafficbot_gazebo')
     ros_gz_sim = get_package_share_directory('ros_gz_sim')
-    world = os.path.join(pkg, 'worlds', 'circuit.sdf')
+    world = PathJoinSubstitution([pkg, 'worlds', [LaunchConfiguration('world'), '.sdf']])
     bridge_params = os.path.join(pkg, 'params', 'bridge.yaml')
 
     # Les URDF du prof référencent package://turtlebot3_descriptions/meshes/... :
@@ -85,7 +86,7 @@ def generate_launch_description():
 
     gz_server = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
-        launch_arguments={'gz_args': f'-r -s -v2 {world}', 'on_exit_shutdown': 'true'}.items(),
+        launch_arguments={'gz_args': ['-r -s -v2 ', world], 'on_exit_shutdown': 'true'}.items(),
     )
     gz_client = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
@@ -117,6 +118,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('model', default_value='turtlebot3_burger_pi_cam',
                               description='URDF de turtlebot3_descriptions (sans .urdf)'),
+        DeclareLaunchArgument('world', default_value='circuit',
+                              description='Monde de worlds/ (sans .sdf) : circuit, couloir_ferme'),
         DeclareLaunchArgument('gui', default_value='true',
                               description='Ouvrir la fenêtre Gazebo'),
         DeclareLaunchArgument('traffic_light_sim', default_value='true',

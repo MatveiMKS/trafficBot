@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Simulation complète : Gazebo, behavior tree, suivi de couloir et mux /cmd_vel.
+"""Simulation complète : Gazebo, behavior tree, suivi de couloir, demi-tour et mux /cmd_vel.
 
     ros2 launch trafficbot_decision simulation.launch.py
     ros2 launch trafficbot_decision simulation.launch.py gui:=false x:=2.5 y:=0.6 yaw:=1.57
     ros2 launch trafficbot_decision simulation.launch.py suivi_couloir:=false
+    ros2 launch trafficbot_decision simulation.launch.py demi_tour:=false
 
-Le suivi de couloir (`trafficbot_lane`, #5) publie sur /cmd_vel/corridor (remappé) ;
-le mux est seul à publier sur /cmd_vel. Tant que `trafficbot_lane` n'est pas
-compilé, il est sauté et le robot reste arrêté en SUIVRE (zero_timeout_source).
+Le suivi de couloir (`trafficbot_lane`, #5) publie sur /cmd_vel/corridor et le
+serveur de demi-tour (`/u_turn`, #8) sur /cmd_vel/u_turn (remappés) ; le mux est
+seul à publier sur /cmd_vel. Tant que `trafficbot_lane` n'est pas compilé, les deux
+sont sautés : le robot reste arrêté en SUIVRE (zero_timeout_source) et le mux simule
+le demi-tour (demi_tour_simule).
 """
 
 import os
@@ -37,6 +40,22 @@ def suivi_couloir(context):
         name='corridor_follower', output='screen',
         parameters=[SIM_TIME],
         remappings=[('/cmd_vel', '/cmd_vel/corridor'), ('cmd_vel', '/cmd_vel/corridor')],
+    )]
+
+
+def demi_tour(context):
+    if LaunchConfiguration('demi_tour').perform(context).lower() != 'true':
+        return []
+    try:
+        lane = get_package_share_directory('trafficbot_lane')
+    except PackageNotFoundError:
+        return [LogInfo(msg='[simulation] trafficbot_lane (#8) introuvable : '
+                            'serveur /u_turn non lancé, demi-tour simulé par le mux')]
+    return [Node(
+        package='trafficbot_lane', executable='u_turn_server',
+        name='u_turn_server', output='screen',
+        parameters=[os.path.join(lane, 'config', 'u_turn.yaml'), SIM_TIME],
+        remappings=[('/cmd_vel', '/cmd_vel/u_turn'), ('cmd_vel', '/cmd_vel/u_turn')],
     )]
 
 
@@ -70,6 +89,8 @@ def generate_launch_description():
                               description='Feu simulé qui change de couleur'),
         DeclareLaunchArgument('suivi_couloir', default_value='true',
                               description='Lancer corridor_follower (#5) s\'il est compilé'),
+        DeclareLaunchArgument('demi_tour', default_value='true',
+                              description='Lancer le serveur /u_turn (#8) s\'il est compilé'),
         DeclareLaunchArgument('x', default_value='1.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('yaw', default_value='0.0'),
@@ -77,4 +98,5 @@ def generate_launch_description():
         decision,
         mux,
         OpaqueFunction(function=suivi_couloir),
+        OpaqueFunction(function=demi_tour),
     ])

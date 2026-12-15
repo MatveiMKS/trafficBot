@@ -157,7 +157,7 @@ string message
 float32 angle_restant   # retour pendant la manœuvre
 ```
 
-L'arbre envoie le but en entrant dans `DEMI_TOUR` et passe à la suite quand le résultat arrive. Tant que le serveur (#8) n'existe pas, il simule une manœuvre de `duree_demi_tour_simule` secondes.
+L'arbre envoie le but en entrant dans `DEMI_TOUR` et passe à la suite quand le résultat arrive. Le serveur est `u_turn_server` (`trafficbot_lane`, #8, voir [son README](../ros2/trafficbot_lane/README.md#demi-tour-u_turn_server)) : rotation à l'odométrie, puis alignement et recentrage au LiDAR. Si le serveur n'est pas lancé, l'arbre simule une manœuvre de `duree_demi_tour_simule` secondes.
 
 ## Arbitrage de /cmd_vel
 
@@ -182,7 +182,7 @@ Quand l'action change, le mux publie aussitôt, sans attendre le cycle suivant :
 
 ### Demi-tour simulé
 
-Tant que personne ne publie sur `/cmd_vel/u_turn` (serveur #8 pas lancé), le behavior tree simule un demi-tour de `duree_demi_tour_simule` (3 s) et le mux fait pivoter le robot sur place à `vitesse_demi_tour_simule` (π/3 rad/s), soit 180° en 3 s. Dès que le serveur publie, le mux recopie sa commande. `demi_tour_simule: false` coupe ce mode.
+Si personne ne publie sur `/cmd_vel/u_turn` (serveur #8 pas lancé, `demi_tour:=false` dans `simulation.launch.py`), le behavior tree simule un demi-tour de `duree_demi_tour_simule` (3 s) et le mux fait pivoter le robot sur place à `vitesse_demi_tour_simule` (π/3 rad/s), soit 180° en 3 s. Dès que le serveur publie, le mux recopie sa commande. `demi_tour_simule: false` coupe ce mode.
 
 ### Topics du mux
 
@@ -259,7 +259,7 @@ Exemple : `stop` fait passer en `ARRET_STOP` puis revenir en `SUIVRE` 3 s plus t
 
 Dans Gazebo, `test/scenarios_gazebo.sh` pose le robot devant le stop de J1, le feu de J2, le sens interdit de J3 et le mur de la voie est (avec et sans ouverture), et affiche les actions choisies.
 
-Simulation complète (Gazebo, détecteur vérité terrain, feu, behavior tree, mux et suivi de couloir s'il est compilé) :
+Simulation complète (Gazebo, détecteur vérité terrain, feu, behavior tree, mux, suivi de couloir et serveur de demi-tour si `trafficbot_lane` est compilé) :
 
 ```bash
 ros2 launch trafficbot_decision simulation.launch.py
@@ -273,5 +273,4 @@ Avec Gazebo, lancer `fake_detections` avec `--ros-args -p publier_scan:=false` p
 ## Hors de cette issue
 
 - Prise effective de la branche à l'intersection : #10.
-- Serveur de l'action `/u_turn` : #8.
 - Publication de `/traffic/openings` par le suivi de couloir : #5.

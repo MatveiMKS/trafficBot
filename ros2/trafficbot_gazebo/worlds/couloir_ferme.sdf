@@ -1,0 +1,116 @@
+<?xml version="1.0"?>
+<!-- Généré par scripts/gen_couloir.py : modifier le script, pas ce fichier. -->
+<sdf version="1.6">
+  <world name="couloir_ferme">
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <physics name="1ms" type="ode">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+    <scene>
+      <ambient>0.95 0.95 0.95 1</ambient>
+      <background>0.7 0.75 0.8 1</background>
+      <shadows>false</shadows>
+    </scene>
+    <gui fullscreen="0">
+      <camera name="user_camera">
+        <pose>0.60 0 2.0 0 1.5707 0</pose>
+      </camera>
+    </gui>
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+      <direction>-0.3 0.2 -0.9</direction>
+    </light>
+    <model name="ground">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+        </collision>
+        <visual name="floor">
+          <geometry><plane><normal>0 0 1</normal><size>4 2</size></plane></geometry>
+          <material>
+            <ambient>0.12 0.12 0.12 1</ambient>
+            <diffuse>0.12 0.12 0.12 1</diffuse>
+            <specular>0.02 0.02 0.02 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="couloir_lines">
+      <static>true</static>
+      <link name="link">
+        <visual name="couloir_l">
+          <pose>0.6000 0.1500 0.0015 0 0 0.0000</pose>
+          <geometry><box><size>1.2200 0.02 0.002</size></box></geometry>
+          <material>
+            <ambient>0.95 0.95 0.95 1</ambient>
+            <diffuse>0.95 0.95 0.95 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+        <visual name="couloir_r">
+          <pose>0.6000 -0.1500 0.0015 0 0 0.0000</pose>
+          <geometry><box><size>1.2200 0.02 0.002</size></box></geometry>
+          <material>
+            <ambient>0.95 0.95 0.95 1</ambient>
+            <diffuse>0.95 0.95 0.95 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <!-- Murs (hauteur 0.25 m, épaisseur 0.02 m, couleur 0.62 0.47 0.30 1) -->
+    <model name="couloir_walls">
+      <static>true</static>
+      <link name="link">
+        <collision name="mur_couloir_l_c">
+          <pose>0.6000 0.1600 0.1250 0 0 0.0000</pose>
+          <geometry><box><size>1.2200 0.02 0.25</size></box></geometry>
+        </collision>
+        <visual name="mur_couloir_l_v">
+          <pose>0.6000 0.1600 0.1250 0 0 0.0000</pose>
+          <geometry><box><size>1.2200 0.02 0.25</size></box></geometry>
+          <material><ambient>0.62 0.47 0.30 1</ambient><diffuse>0.62 0.47 0.30 1</diffuse></material>
+        </visual>
+        <collision name="mur_couloir_r_c">
+          <pose>0.6000 -0.1600 0.1250 0 0 0.0000</pose>
+          <geometry><box><size>1.2200 0.02 0.25</size></box></geometry>
+        </collision>
+        <visual name="mur_couloir_r_v">
+          <pose>0.6000 -0.1600 0.1250 0 0 0.0000</pose>
+          <geometry><box><size>1.2200 0.02 0.25</size></box></geometry>
+          <material><ambient>0.62 0.47 0.30 1</ambient><diffuse>0.62 0.47 0.30 1</diffuse></material>
+        </visual>
+        <collision name="mur_fond_east_c">
+          <pose>1.2100 0.0000 0.1250 0 0 1.5708</pose>
+          <geometry><box><size>0.3400 0.02 0.25</size></box></geometry>
+        </collision>
+        <visual name="mur_fond_east_v">
+          <pose>1.2100 0.0000 0.1250 0 0 1.5708</pose>
+          <geometry><box><size>0.3400 0.02 0.25</size></box></geometry>
+          <material><ambient>0.62 0.47 0.30 1</ambient><diffuse>0.62 0.47 0.30 1</diffuse></material>
+        </visual>
+        <collision name="mur_entree_west_c">
+          <pose>-0.0100 0.0000 0.1250 0 0 1.5708</pose>
+          <geometry><box><size>0.3400 0.02 0.25</size></box></geometry>
+        </collision>
+        <visual name="mur_entree_west_v">
+          <pose>-0.0100 0.0000 0.1250 0 0 1.5708</pose>
+          <geometry><box><size>0.3400 0.02 0.25</size></box></geometry>
+          <material><ambient>0.62 0.47 0.30 1</ambient><diffuse>0.62 0.47 0.30 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>
