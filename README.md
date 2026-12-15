@@ -6,6 +6,14 @@ Un TurtleBot3 Burger suit un circuit routier miniature et applique ces règles :
 
 Le modèle de détection des panneaux vient du dépôt [trafficbot-model](https://github.com/Loren844/trafficbot-model) (cours Edge AI).
 
+## Modèles (`models/`)
+
+Le dossier `models/` est une copie en lecture seule de [`trafficbot-model/models`](https://github.com/Loren844/trafficbot-model/tree/main/models) (branche `main`). Le workflow [`sync-models`](.github/workflows/sync-models.yml) le met à jour toutes les heures et committe sur `main` seulement si quelque chose a changé. Pour une mise à jour immédiate : onglet **Actions** > **Sync models from trafficbot-model** > **Run workflow**.
+
+- Ne pas modifier `models/` ici : la synchro écrase tout changement local. Publier les modèles dans trafficbot-model.
+- Les fichiers `*.pt`, `*.onnx`, `*.tflite` et `*.hef` sont stockés avec Git LFS : `git lfs install` une fois, puis `git lfs pull`.
+- Le nœud de détection charge `models/<release>/<précision>.<extension>` et lit les classes dans `models/labels.txt` (voir `models/README.md`).
+
 ## Matériel
 
 - TurtleBot3 Burger (Raspberry Pi 4, LiDAR LDS)

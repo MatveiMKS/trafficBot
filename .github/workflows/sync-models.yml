@@ -1,0 +1,59 @@
+# Copies models/ from Loren844/trafficbot-model (main) into models/ of this repo.
+# models/ here is a read-only mirror: change the models in trafficbot-model, never here.
+name: Sync models from trafficbot-model
+
+on:
+  schedule:
+    - cron: "17 * * * *" # every hour
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+  repository_dispatch: # instant sync, sent by trafficbot-model on push (optional)
+    types: [models-updated]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-models
+  cancel-in-progress: false
+
+env:
+  SOURCE_REPO: Loren844/trafficbot-model
+  SOURCE_REF: main
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trafficBot
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Checkout trafficbot-model (models/ only)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ env.SOURCE_REF }}
+          path: .source
+          lfs: true
+          sparse-checkout: models
+          sparse-checkout-cone-mode: true
+
+      - name: Mirror models/
+        id: mirror
+        run: |
+          rsync -a --delete .source/models/ models/
+          echo "sha=$(git -C .source rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push if changed
+        run: |
+          rm -rf .source
+          git add -A models
+          if git diff --cached --quiet; then
+            echo "models/ already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(models): sync from ${SOURCE_REPO}@${{ steps.mirror.outputs.sha }}"
+          git push

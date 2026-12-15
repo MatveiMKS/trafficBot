@@ -1,0 +1,5 @@
+# Model releases mirrored from trafficbot-model are stored with Git LFS (same rules as the source repo).
+models/**/*.pt filter=lfs diff=lfs merge=lfs -text
+models/**/*.onnx filter=lfs diff=lfs merge=lfs -text
+models/**/*.tflite filter=lfs diff=lfs merge=lfs -text
+models/**/*.hef filter=lfs diff=lfs merge=lfs -text
