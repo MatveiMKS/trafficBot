@@ -40,9 +40,9 @@ class UTurnCheck(Node):
         self.tourne = 0.0
         self.scan = None
         self.t_scan = 0.0
-        self.create_subscription(Odometry, '/odom', self.cb_odom, 10)
-        self.create_subscription(LaserScan, '/scan', self.cb_scan, qos_profile_sensor_data)
-        self.client = ActionClient(self, UTurn, '/u_turn')
+        self.create_subscription(Odometry, 'odom', self.cb_odom, 10)
+        self.create_subscription(LaserScan, 'scan', self.cb_scan, qos_profile_sensor_data)
+        self.client = ActionClient(self, UTurn, 'u_turn')
         self.dernier_retour = 0.0
 
     def cb_odom(self, msg):

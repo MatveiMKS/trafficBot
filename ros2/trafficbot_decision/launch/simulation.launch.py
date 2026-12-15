@@ -39,7 +39,7 @@ def suivi_couloir(context):
         package='trafficbot_lane', executable='corridor_follower',
         name='corridor_follower', output='screen',
         parameters=[SIM_TIME],
-        remappings=[('/cmd_vel', '/cmd_vel/corridor'), ('cmd_vel', '/cmd_vel/corridor')],
+        remappings=[('cmd_vel', 'cmd_vel/corridor')],
     )]
 
 
@@ -55,7 +55,7 @@ def demi_tour(context):
         package='trafficbot_lane', executable='u_turn_server',
         name='u_turn_server', output='screen',
         parameters=[os.path.join(lane, 'config', 'u_turn.yaml'), SIM_TIME],
-        remappings=[('/cmd_vel', '/cmd_vel/u_turn'), ('cmd_vel', '/cmd_vel/u_turn')],
+        remappings=[('cmd_vel', 'cmd_vel/u_turn')],
     )]
 
 

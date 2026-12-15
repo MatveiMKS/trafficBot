@@ -15,7 +15,7 @@ from trafficbot_decision.mux import (
     ARRET, CORRIDOR, U_TURN, Commande, Mux, ParametresMux,
 )
 
-TOPIC_U_TURN = '/cmd_vel/u_turn'
+TOPIC_U_TURN = 'cmd_vel/u_turn'
 
 
 class CmdVelMuxNode(Node):
@@ -41,15 +41,15 @@ class CmdVelMuxNode(Node):
         # --- Entrées ---
         # Même QoS que le publieur du behavior tree : on reçoit le dernier état au démarrage.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.create_subscription(String, '/decision/state', self.cb_etat, latched)
-        self.create_subscription(Twist, '/cmd_vel/corridor',
+        self.create_subscription(String, 'decision/state', self.cb_etat, latched)
+        self.create_subscription(Twist, 'cmd_vel/corridor',
                                  lambda m: self.cb_commande(CORRIDOR, m), 10)
         self.create_subscription(Twist, TOPIC_U_TURN,
                                  lambda m: self.cb_commande(U_TURN, m), 10)
 
         # --- Sorties ---
-        self.pub_cmd = self.create_publisher(Twist, '/cmd_vel', 10)
-        self.pub_source = self.create_publisher(String, '/cmd_vel_mux/source', latched)
+        self.pub_cmd = self.create_publisher(Twist, 'cmd_vel', 10)
+        self.pub_source = self.create_publisher(String, 'cmd_vel_mux/source', latched)
         self.derniere_raison = None
 
         self.publier(ARRET, 'demarrage')

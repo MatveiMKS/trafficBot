@@ -122,8 +122,8 @@ class DatasetCollector(Node):
         self.frame = None               # dernière image (msg)
 
         self.create_subscription(TFMessage, '/gazebo/pose_info', self.on_poses, 10)
-        self.create_subscription(CameraInfo, '/camera/camera_info', self.on_info, 10)
-        self.create_subscription(Image, '/camera/image_raw', self.on_image, 10)
+        self.create_subscription(CameraInfo, 'camera/camera_info', self.on_info, 10)
+        self.create_subscription(Image, 'camera/image_raw', self.on_image, 10)
         self.done = threading.Event()
         threading.Thread(target=self.run, daemon=True).start()
 

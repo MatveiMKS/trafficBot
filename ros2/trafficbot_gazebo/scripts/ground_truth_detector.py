@@ -211,9 +211,9 @@ class GroundTruthDetector(Node):
         p('input_mode', 'stretch')
 
         self.models = {}        # nom -> (position xyz, matrice de rotation)
-        self.pub = self.create_publisher(Detection2DArray, '/traffic/detections', 10)
+        self.pub = self.create_publisher(Detection2DArray, 'traffic/detections', 10)
         self.create_subscription(TFMessage, '/gazebo/pose_info', self.on_poses, 10)
-        self.create_subscription(CameraInfo, '/camera/camera_info', self.on_camera, 10)
+        self.create_subscription(CameraInfo, 'camera/camera_info', self.on_camera, 10)
         self.get_logger().info('détecteur vérité terrain prêt')
 
     def prm(self, name):

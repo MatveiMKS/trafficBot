@@ -47,10 +47,10 @@ class CorridorFollower(Node):
         self.last_openings = None
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.pub_cmd = self.create_publisher(Twist, '/cmd_vel', 10)
-        self.pub_inter = self.create_publisher(Bool, '/traffic/at_intersection', 10)
-        self.pub_open = self.create_publisher(String, '/traffic/openings', latched)
-        self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
+        self.pub_cmd = self.create_publisher(Twist, 'cmd_vel', 10)
+        self.pub_inter = self.create_publisher(Bool, 'traffic/at_intersection', 10)
+        self.pub_open = self.create_publisher(String, 'traffic/openings', latched)
+        self.create_subscription(LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
         self.get_logger().info('suivi de couloir prêt')
 
     def read_params(self):
