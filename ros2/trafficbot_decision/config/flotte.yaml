@@ -1,0 +1,16 @@
+# Coordination des robots en simulation (trafficbot_decision/flotte.py pour le détail).
+flotte:
+  ros__parameters:
+    robots: ['robot1', 'robot2']   # ordre = priorité (face à face : le second fait demi-tour)
+    # Intersections : centres de JUNCTIONS dans trafficbot_gazebo/scripts/gen_circuit.py.
+    # À mettre à jour si le circuit change (routes élargies).
+    carrefours: ['J1', 'J2', 'J3']
+    carrefours_x: [2.0, 2.0, 2.0]
+    carrefours_y: [0.0, 2.4, 1.2]
+    cone_devant_deg: 35.0      # demi-angle du cône avant (virages compris)
+    portee_devant: 1.0         # m
+    rayon_approche: 0.50       # m du centre : le robot réserve l'intersection
+    rayon_interieur: 0.25      # m du centre : dans l'intersection (on ne l'arrête plus)
+    portee_face_a_face: 0.8    # m
+    frequence: 20.0            # Hz
+    timeout_pose: 1.0          # s sans pose Gazebo : robot ignoré

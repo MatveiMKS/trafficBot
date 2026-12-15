@@ -12,7 +12,7 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Float32, String
 from vision_msgs.msg import Detection2DArray
 
 from trafficbot_decision.arbre import DecisionBT
@@ -42,6 +42,10 @@ class DecisionNode(Node):
         self.declare_parameter('demi_angle_mur_deg', 20.0)
         self.declare_parameter('preference_branches', ['tout_droit', 'droite', 'gauche'])
         self.declare_parameter('duree_demi_tour_simule', 3.0)
+        # Plusieurs robots (nœud flotte) : sans lui, ces branches ne servent jamais
+        self.declare_parameter('distance_securite', 0.45)
+        self.declare_parameter('distance_reprise', 0.60)
+        self.declare_parameter('timeout_flotte', 1.0)
 
         g = self.get_parameter
         self.fsm = DecisionBT(Parametres(
@@ -53,26 +57,35 @@ class DecisionNode(Node):
             distance_mur=g('distance_mur').value,
             timeout_feu=g('timeout_feu').value,
             preference_branches=tuple(g('preference_branches').value),
+            distance_securite=g('distance_securite').value,
+            distance_reprise=g('distance_reprise').value,
+            timeout_flotte=g('timeout_flotte').value,
         ))
 
         # --- Entrées ---
-        self.create_subscription(Detection2DArray, '/traffic/detections', self.cb_detections, 10)
+        self.create_subscription(Detection2DArray, 'traffic/detections', self.cb_detections, 10)
         self.create_subscription(String, '/traffic_light/state', self.cb_feu, 10)
-        self.create_subscription(LaserScan, '/scan', self.cb_scan, qos_profile_sensor_data)
-        self.create_subscription(Bool, '/traffic/at_intersection', self.cb_intersection, 10)
-        self.create_subscription(String, '/traffic/openings', self.cb_ouvertures, 10)
+        self.create_subscription(LaserScan, 'scan', self.cb_scan, qos_profile_sensor_data)
+        self.create_subscription(Bool, 'traffic/at_intersection', self.cb_intersection, 10)
+        self.create_subscription(String, 'traffic/openings', self.cb_ouvertures, 10)
+        # Autres robots (nœud flotte, simulation à plusieurs robots)
+        self.create_subscription(Float32, 'flotte/robot_devant', self.cb_robot_devant, 10)
+        self.create_subscription(Bool, 'flotte/ceder',
+                                 lambda m: self.fsm.maj_ceder(m.data, self.maintenant()), 10)
+        self.create_subscription(Bool, 'flotte/face_a_face',
+                                 lambda m: self.fsm.maj_face_a_face(m.data, self.maintenant()), 10)
 
         # --- Sorties ---
         # Transient local : un nœud qui démarre plus tard reçoit la dernière valeur.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.pub_etat = self.create_publisher(String, '/decision/state', latched)
-        self.pub_branche = self.create_publisher(String, '/traffic/branch_choice', latched)
-        self.pub_interdites = self.create_publisher(String, '/traffic/forbidden_branches', latched)
+        self.pub_etat = self.create_publisher(String, 'decision/state', latched)
+        self.pub_branche = self.create_publisher(String, 'traffic/branch_choice', latched)
+        self.pub_interdites = self.create_publisher(String, 'traffic/forbidden_branches', latched)
         # Dessin de l'arbre avec l'état de chaque nœud, pour le débogage (Foxglove).
-        self.pub_arbre = self.create_publisher(String, '/decision/tree', latched)
+        self.pub_arbre = self.create_publisher(String, 'decision/tree', latched)
 
         # --- Demi-tour (action implémentée dans l'issue 2.4, #8) ---
-        self.client_demi_tour = ActionClient(self, UTurn, '/u_turn') if UTurn else None
+        self.client_demi_tour = ActionClient(self, UTurn, 'u_turn') if UTurn else None
         self.t_fin_demi_tour_simule = None
 
         self.dernieres_interdites = None
@@ -121,6 +134,11 @@ class DecisionNode(Node):
     def cb_ouvertures(self, msg):
         # « gauche,tout_droit » ; chaîne vide = aucune ouverture (cul-de-sac)
         self.fsm.maj_ouvertures([b.strip() for b in msg.data.split(',') if b.strip()])
+
+    def cb_robot_devant(self, msg):
+        # -1 : aucun robot devant
+        d = msg.data if msg.data >= 0.0 else None
+        self.fsm.maj_robot_devant(d, self.maintenant())
 
     # ------------------------------------------------------------------
     def cycle(self):
