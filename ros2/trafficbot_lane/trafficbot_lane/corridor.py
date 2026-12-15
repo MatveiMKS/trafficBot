@@ -21,6 +21,14 @@ repère du robot : 0 devant, +90 à gauche, -90 à droite.
   latérale), c'est-à-dire l'écart entre le cap du robot et un cap qui le ramène
   vers le centre du couloir. Régler seulement l'écart latéral ne suffit pas : un
   cap de travers ne se voit sur l'écart qu'une fois le robot près du mur.
+- Secteur aveugle : le gpu_lidar de Gazebo calcule le scan avec quatre caméras de
+  90° ; sur certaines cartes graphiques, quand un mur frôle le bord du champ d'une
+  caméra, tout son quart du scan vaut -inf (« plus près que range_min ») alors que
+  rien n'est si proche. Un vrai LDS-01 ne produit jamais ça : au moins
+  inf_block_min (80) rayons -inf consécutifs sont traités comme « pas de mesure ».
+  Un bloc plus court (vrai mur à moins de 12 cm) reste un obstacle très proche. Sans aucun rayon valide devant, le
+  devant est inconnu : ni cul-de-sac ni arrêt, le robot continue sur les murs
+  latéraux à vitesse réduite (blind_speed_ratio).
 """
 
 import math
@@ -48,6 +56,14 @@ class Params:
     diag_min_deg: float = 25.0        # diagonales : de 25° à 65° de chaque côté
     diag_max_deg: float = 65.0
     diag_open_dist: float = 0.45      # m
+    # Entrée d'intersection devant : un secteur diagonal (45° à 65°) d'un côté file
+    # loin : l'ouverture latérale commence ~10 cm devant le LiDAR. La décision s'y arrête
+    # (stop, feu) : at_intersection ne vient qu'une fois le robot dans l'intersection.
+    # Pas en dessous de 45° : dans un virage de rayon 0,5 m, le rayon à 40-45° frôle le
+    # mur intérieur et file jusqu'au mur extérieur (0,8 m) comme dans une branche.
+    junction_min_deg: float = 45.0
+    junction_max_deg: float = 65.0
+    junction_open_dist: float = 0.40  # m, médiane du secteur
     k_lateral: float = 4.0            # rad par m d'erreur latérale (cap de retour)
     kp: float = 3.5                   # PID sur l'erreur de commande (rad -> rad/s)
     ki: float = 0.0
@@ -71,6 +87,12 @@ class Params:
     turn_front_dist: float = 0.19     # m
     turn_approach_speed: float = 0.05 # m/s
     preferred_turn: str = DROITE      # sans aucun mur latéral et sans tout droit
+    # secteur aveugle du gpu_lidar (voir en tête) : rayons -inf consécutifs à partir
+    # desquels le bloc est ignoré (0 : jamais), et vitesse quand le devant est inconnu.
+    # Le bug efface des quarts entiers (90 rayons) ; un vrai mur à moins de 12 cm
+    # couvre ~55 rayons au plus tant que le robot ne le touche pas : 80 les sépare.
+    inf_block_min: int = 80
+    blind_speed_ratio: float = 0.5
 
 
 @dataclass
@@ -87,6 +109,10 @@ class Analysis:
     a_left: float = None
     a_right: float = None
     diag_open: bool = False  # un rayon des diagonales va loin
+    # aucun rayon valide dans le cône avant (secteur aveugle) : front_open est alors
+    # supposé vrai et front_min infini, la commande ralentit
+    front_blind: bool = False
+    junction_ahead: bool = False  # l'ouverture d'une intersection commence juste devant
 
     @property
     def at_intersection(self):
@@ -130,6 +156,36 @@ def beams(ranges, angle_min, angle_increment, range_min, range_max, a0, a1):
     return out
 
 
+def mask_inf_blocks(ranges, min_run):
+    """Remplace par NaN (ignoré) les suites d'au moins min_run rayons -inf.
+
+    Le scan fait le tour complet : une suite peut passer de la fin au début. Les
+    -inf isolés ou en petits groupes sont gardés (obstacle très proche).
+    """
+    r = list(ranges)
+    n = len(r)
+    if min_run <= 0 or n == 0:
+        return r
+    neg = [v == -math.inf for v in r]
+    if all(neg):
+        return [math.nan] * n
+    start = neg.index(False)                # départ sur un rayon valide : pas de coupure
+    i = 0
+    while i < n:
+        j = (start + i) % n
+        if not neg[j]:
+            i += 1
+            continue
+        run = 0
+        while i + run < n and neg[(start + i + run) % n]:
+            run += 1
+        if run >= min_run:
+            for k in range(run):
+                r[(start + i + k) % n] = math.nan
+        i += run
+    return r
+
+
 def median(values):
     v = sorted(values)
     if not v:
@@ -167,11 +223,16 @@ def fit_wall(bs, max_range, min_points, max_angle_deg=90.0, max_residual=math.in
 
 def analyse(scan, p=Params()):
     """scan : objet avec ranges, angle_min, angle_increment, range_min, range_max."""
-    args = (scan.ranges, scan.angle_min, scan.angle_increment, scan.range_min, scan.range_max)
+    ranges = mask_inf_blocks(scan.ranges, p.inf_block_min)
+    args = (ranges, scan.angle_min, scan.angle_increment, scan.range_min, scan.range_max)
     c, h, f = p.side_center_deg, p.side_half_deg, p.fit_half_deg
 
     def side(sign):
-        raw = median([r for _, r in beams(*args, sign * c - h, sign * c + h)])
+        sector = [r for _, r in beams(*args, sign * c - h, sign * c + h)]
+        if not sector:
+            # secteur aveugle : pas de mesure, donc ni mur ni ouverture connus
+            return math.inf, None, False
+        raw = median(sector)
         fit = fit_wall(beams(*args, sign * c - f, sign * c + f), p.fit_max_range,
                        p.fit_min_points, p.fit_max_angle_deg, p.fit_max_residual)
         if fit is None:
@@ -186,12 +247,21 @@ def analyse(scan, p=Params()):
     dg = [r for _, r in beams(*args, p.diag_min_deg, p.diag_max_deg)]
     dg += [r for _, r in beams(*args, -p.diag_max_deg, -p.diag_min_deg)]
     sp = [r for _, r in beams(*args, -p.speed_half_deg, p.speed_half_deg)]
+    def junction(a0, a1):
+        sector = [r for _, r in beams(*args, a0, a1)]
+        return bool(sector) and median(sector) > p.junction_open_dist
+
+    jmin, jmax = p.junction_min_deg, p.junction_max_deg
+    junction_ahead = junction(jmin, jmax) or junction(-jmax, -jmin)
+    # secteur aveugle : sans rayon valide devant, on suppose la voie ouverte tant qu'un
+    # mur latéral guide le robot (couloir, virage) ; sinon le devant reste fermé
+    blind = (not fr or not sp) and (a_left is not None or a_right is not None)
     front_min = min(sp) if sp else math.inf
     front_max = max(fr) if fr else math.inf
     return Analysis(d_left, d_right, left_open, right_open,
-                    front_max > p.front_open_dist, front_min, front_max,
+                    blind or (bool(fr) and front_max > p.front_open_dist), front_min, front_max,
                     None if left_open else a_left, None if right_open else a_right,
-                    any(r > p.diag_open_dist for r in dg))
+                    any(r > p.diag_open_dist for r in dg), blind, junction_ahead)
 
 
 def lateral_error(an, p=Params()):
@@ -282,8 +352,8 @@ def command(an, pid, dt, p=Params(), state=None):
 
     if err is None:                                 # aucun mur latéral
         pid.reset()
-        if an.front_open:
-            return p.max_linear, 0.0                 # carrefour : tout droit
+        if an.front_open:                            # carrefour : tout droit
+            return p.max_linear * (p.blind_speed_ratio if an.front_blind else 1.0), 0.0
         if an.front_min > p.turn_front_dist:
             return p.turn_approach_speed, 0.0        # T : avancer au centre
         state.turning = True
@@ -292,6 +362,8 @@ def command(an, pid, dt, p=Params(), state=None):
     w = pid(err, dt)
     k = (an.front_min - p.slow_dist) / p.slow_span
     v = p.max_linear * max(p.min_linear_ratio, min(1.0, k))
+    if an.front_blind:
+        v = p.max_linear * p.blind_speed_ratio
     w_lim = max(0.0, (v - p.min_wheel_speed) / (p.wheel_separation / 2))
     w = max(-w_lim, min(w_lim, w))
     return v, w

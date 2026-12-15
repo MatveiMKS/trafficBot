@@ -11,6 +11,7 @@
   <depend>std_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>sensor_msgs</depend>
+  <depend>nav_msgs</depend>
   <depend>vision_msgs</depend>
   <depend>trafficbot_interfaces</depend>
   <exec_depend>py_trees</exec_depend>

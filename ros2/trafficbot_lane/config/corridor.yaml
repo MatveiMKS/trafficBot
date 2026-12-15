@@ -15,6 +15,9 @@ corridor_follower:
     diag_min_deg: 25.0        # diagonales (25° à 65°) : pas de cul-de-sac si l'une
     diag_max_deg: 65.0        # d'elles file loin (pied d'un T)
     diag_open_dist: 0.45      # m
+    junction_min_deg: 45.0    # secteur diagonal de chaque côté : s'il file au-delà de
+    junction_max_deg: 65.0    # junction_open_dist, l'entrée d'une intersection est juste
+    junction_open_dist: 0.40  # devant (/traffic/junction_ahead : arrêt au stop, au feu)
     k_lateral: 4.0            # rad/m : cap de retour vers le centre
     kp: 3.5                   # PID sur (angle des murs + cap de retour)
     ki: 0.0
@@ -33,5 +36,7 @@ corridor_follower:
     turn_front_dist: 0.19     # m, ... une fois le mur du fond à cette distance (centre du T)
     turn_approach_speed: 0.05 # m/s, approche du centre du T
     preferred_turn: droite    # gauche | droite
+    inf_block_min: 80         # rayons -inf consécutifs = quart aveugle du gpu_lidar, ignoré (0 : jamais)
+    blind_speed_ratio: 0.5    # vitesse (fraction de max_linear) quand le devant est aveugle
     debounce: 2               # scans identiques avant qu'une ouverture change
     enabled: true             # false : publie les ouvertures sans commander le robot

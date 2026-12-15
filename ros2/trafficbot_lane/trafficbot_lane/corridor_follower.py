@@ -43,12 +43,15 @@ class CorridorFollower(Node):
         self.right = Debounce(n)
         self.front = Debounce(n, initial=True)
         self.diag = Debounce(n, initial=True)
+        self.junction = Debounce(n)
         self.last_t = None
         self.last_openings = None
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub_cmd = self.create_publisher(Twist, '/cmd_vel', 10)
         self.pub_inter = self.create_publisher(Bool, '/traffic/at_intersection', 10)
+        # entrée d'intersection juste devant : la décision s'y arrête (stop, feu)
+        self.pub_junction = self.create_publisher(Bool, '/traffic/junction_ahead', 10)
         self.pub_open = self.create_publisher(String, '/traffic/openings', latched)
         self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
         self.get_logger().info('suivi de couloir prêt')
@@ -64,7 +67,8 @@ class CorridorFollower(Node):
         an = Analysis(raw.d_left, raw.d_right, self.left(raw.left_open),
                       self.right(raw.right_open), self.front(raw.front_open),
                       raw.front_min, raw.front_max, raw.a_left, raw.a_right,
-                      self.diag(raw.diag_open))
+                      self.diag(raw.diag_open), raw.front_blind,
+                      self.junction(raw.junction_ahead))
 
         t = scan.header.stamp.sec + scan.header.stamp.nanosec * 1e-9
         dt = 0.0 if self.last_t is None else t - self.last_t
@@ -72,6 +76,7 @@ class CorridorFollower(Node):
 
         at_inter = an.at_intersection
         self.pub_inter.publish(Bool(data=at_inter))
+        self.pub_junction.publish(Bool(data=an.junction_ahead))
         openings = ','.join(an.openings)
         if openings != self.last_openings:
             self.last_openings = openings

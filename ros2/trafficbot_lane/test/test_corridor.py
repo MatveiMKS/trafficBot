@@ -6,12 +6,15 @@ virage, cul-de-sac.
 """
 
 import math
+import os
 from dataclasses import replace
 from types import SimpleNamespace
 
+import pytest
+
 from trafficbot_lane.corridor import (DROITE, GAUCHE, TOUT_DROIT, Debounce, Params, Pid, TurnState,
                                       analyse, command, fit_wall, heading_error,
-                                      lateral_error)
+                                      lateral_error, mask_inf_blocks)
 
 H = 0.15      # demi-largeur du couloir (faces intérieures des murs)
 
@@ -185,6 +188,131 @@ def test_virage_n_est_pas_un_cul_de_sac():
         assert not an.dead_end, k
         assert not an.left_open and not an.right_open, k
         assert TOUT_DROIT in an.openings, k
+        assert not an.junction_ahead, k
+
+
+def blind(scan, first, last):
+    """Rayons first..last (degrés, peut passer par 0) mis à -inf (secteur aveugle)."""
+    ranges = list(scan.ranges)
+    for deg in range(first, last + 1):
+        ranges[deg % len(ranges)] = -math.inf
+    return SimpleNamespace(**{**vars(scan), 'ranges': ranges})
+
+
+def test_mask_inf_blocks():
+    inf = -math.inf
+    r = [1.0, inf, 1.0] + [inf] * 5 + [1.0]
+    out = mask_inf_blocks(r, 4)
+    assert out[1] == inf                                # isolé : gardé
+    assert all(math.isnan(v) for v in out[3:8])         # bloc : ignoré
+    # bloc qui passe par l'indice 0 (devant du robot)
+    r = [inf] * 3 + [1.0] * 4 + [inf] * 2
+    out = mask_inf_blocks(r, 5)
+    assert all(math.isnan(out[i]) for i in (0, 1, 2, 7, 8))
+    assert mask_inf_blocks(r, 0) == r
+    assert all(math.isnan(v) for v in mask_inf_blocks([inf] * 6, 3))
+
+
+DATA = os.path.join(os.path.dirname(__file__), 'data')
+
+
+def load_scan(name):
+    """Scan enregistré dans Gazebo : angle_min angle_increment range_min range_max,
+    puis les distances (-INF / INF pour les infinis)."""
+    with open(os.path.join(DATA, name)) as f:
+        head, ranges = f.read().split('\n')[:2]
+    angle_min, angle_increment, range_min, range_max = map(float, head.split())
+    conv = {'-INF': -math.inf, 'INF': math.inf}
+    return SimpleNamespace(ranges=[conv.get(t) or float(t) for t in ranges.split()],
+                           angle_min=angle_min, angle_increment=angle_increment,
+                           range_min=range_min, range_max=range_max)
+
+
+def test_secteur_aveugle_du_gpu_lidar_dans_un_virage():
+    # Scan réel de Gazebo à l'entrée du virage SE (3.61, 0.01, cap 8°) : tout le
+    # quart avant (315° à 44°) vaut -inf alors que le mur extérieur est à ~20 cm.
+    scan = load_scan('scan_virage_se_aveugle.txt')
+    assert sum(r == -math.inf for r in scan.ranges) == 90
+    # Quand le robot s'est arrêté, le rayon à 45° valait 0.27 m (ici 0.98 m, entre
+    # deux segments du mur) : les deux diagonales étaient bouchées.
+    stuck = SimpleNamespace(**{**vars(scan), 'ranges': list(scan.ranges)})
+    stuck.ranges[45] = 0.27
+    pid = Pid(3.5, 0.0, 0.2, 1.2)
+    p = Params()
+    for s in (scan, stuck):
+        an = analyse(s)
+        assert an.front_blind
+        assert not an.dead_end
+        assert TOUT_DROIT in an.openings
+        v, w = command(an, pid, 0.2)
+        assert v == pytest.approx(p.max_linear * p.blind_speed_ratio)
+    # sans la correction (inf_block_min = 0) : -inf = obstacle à 12 cm, cul-de-sac
+    # et arrêt, comme observé
+    old = Params(inf_block_min=0)
+    an0 = analyse(stuck, old)
+    assert an0.dead_end and an0.openings == []
+    assert command(an0, pid, 0.2, old) == (0.0, 0.0)
+
+
+def test_cote_aveugle_n_est_pas_une_ouverture():
+    # quart gauche aveugle (45° à 134°) dans une ligne droite : pas d'ouverture à
+    # gauche (vu en simulation : fausse intersection dans le virage SE)
+    an = analyse(blind(raycast(straight()), 45, 134))
+    assert not an.left_open and an.a_left is None
+    assert not an.at_intersection
+    assert an.a_right is not None and an.openings == [TOUT_DROIT]
+
+
+def test_devant_aveugle_sans_mur_lateral_ne_fonce_pas():
+    # carrefour (aucun mur latéral) et devant aveugle : rien ne guide le robot, il
+    # ne doit pas supposer la voie libre
+    walls = [((0.6, -1.0), (0.6, 1.0))]                 # un mur à 60 cm, rien d'autre
+    an = analyse(blind(raycast(walls), -45, 44))
+    assert not an.front_blind and not an.front_open
+    v, _ = command(an, Pid(3.5, 0.0, 0.2, 1.2), 0.2)
+    assert v <= Params().turn_approach_speed
+
+
+def test_vrai_mur_trop_proche_reste_un_obstacle():
+    # Gazebo, rendu logiciel : robot qui tourne contre le mur du fond de la voie
+    # est, 36 à 53 rayons -inf (mur réellement à moins de 12 cm) : pas un bug
+    scan = blind(raycast(straight()), -26, 26)            # 53 rayons
+    an = analyse(scan)
+    assert not an.front_blind
+    assert an.front_min == pytest.approx(scan.range_min)
+
+
+def test_inf_isole_reste_un_obstacle_proche():
+    scan = blind(raycast(straight()), -2, 2)            # 5 rayons -inf devant
+    an = analyse(scan)
+    assert not an.front_blind
+    assert an.front_min == pytest.approx(scan.range_min)
+
+
+def t_par_la_gauche(x_lidar):
+    """Couloir vers +x, branche à gauche de x=0.85 à 1.15 (J1 venant de l'ouest).
+
+    Murs vus d'un LiDAR placé à x_lidar sur l'axe du couloir.
+    """
+    segs = [((-2.0, -H), (3.0, -H)),                   # mur droit continu
+            ((-2.0, H), (0.85, H)), ((1.15, H), (3.0, H)),   # mur gauche ouvert
+            ((0.85, H), (0.85, 2.0)), ((1.15, H), (1.15, 2.0))]  # murs de la branche
+    return raycast([((x1 - x_lidar, y1), (x2 - x_lidar, y2)) for (x1, y1), (x2, y2) in segs])
+
+
+def test_entree_d_intersection_vue_avant_d_y_etre():
+    # loin : rien ; ~10 cm avant l'ouverture : junction_ahead, pas encore
+    # at_intersection ; dans l'ouverture : at_intersection
+    assert not analyse(t_par_la_gauche(0.40)).junction_ahead
+    assert not analyse(t_par_la_gauche(0.70)).junction_ahead
+    an = analyse(t_par_la_gauche(0.76))
+    assert an.junction_ahead and not an.at_intersection
+    assert analyse(t_par_la_gauche(1.0)).at_intersection
+
+
+def test_pas_d_entree_d_intersection_en_ligne_droite():
+    assert not analyse(raycast(straight())).junction_ahead
+    assert not analyse(raycast(straight(offset=0.04))).junction_ahead
 
 
 def test_debounce():

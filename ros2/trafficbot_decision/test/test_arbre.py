@@ -1,5 +1,7 @@
 """Tests du behavior tree de décision, sans ROS : `python3 -m pytest test`."""
 
+import pytest
+
 from trafficbot_decision.arbre import DecisionBT
 from trafficbot_decision.contexte import (
     ARRET_STOP, ATTENTE_FEU, CHOIX_BRANCHE, DEMI_TOUR, SUIVRE,
@@ -14,6 +16,13 @@ def voir(fsm, classe, n=3, cx=0.5, aire=0.05, score=0.9):
     """Simule n images consécutives contenant la même détection."""
     for _ in range(n):
         fsm.maj_detections([Detection(classe, score, cx, aire)])
+
+
+def voir_a(fsm, classe, distance, n=3, cx=0.6, hauteur_reelle=0.10, coupee=False):
+    """n images d'un panneau à `distance` m (hauteur de boîte par le modèle sténopé)."""
+    h = Parametres().focale_y * hauteur_reelle / distance
+    for _ in range(n):
+        fsm.maj_detections([Detection(classe, 0.9, cx, h * h, hauteur=h, coupee=coupee)])
 
 
 def rien(fsm):
@@ -39,9 +48,38 @@ def test_stop_pas_redeclenche_pendant_le_delai_de_grace():
     voir(fsm, 'stop')
     fsm.cycle(0.0)
     fsm.cycle(3.0)                       # repart
-    voir(fsm, 'stop')                    # panneau encore visible
-    assert fsm.cycle(4.0).etat == SUIVRE
+    rien(fsm)                            # panneau perdu de vue...
+    fsm.cycle(4.5)
+    voir(fsm, 'stop')                    # ... puis revu pendant le délai de grâce
+    assert fsm.cycle(5.0).etat == SUIVRE
     assert fsm.cycle(8.5).etat == ARRET_STOP   # délai de 5 s écoulé
+
+
+def test_stop_respecte_pas_redeclenche_tant_qu_il_est_visible():
+    # Gazebo, simulation chargée : le robot avançait lentement après le stop de J1 ;
+    # à la fin du délai de grâce le même panneau était encore proche, deuxième arrêt
+    # dans l'intersection, puis demi-tour dans le mur.
+    fsm = DecisionFSM()
+    voir(fsm, 'stop')
+    fsm.cycle(0.0)
+    assert fsm.cycle(3.0).etat == SUIVRE
+    for k in range(40):                  # visible pendant 10 s
+        t = 3.0 + 0.25 * k
+        fsm.cycle(t)
+        voir(fsm, 'stop', n=1)
+        assert fsm.cycle(t).etat == SUIVRE, t
+
+
+def test_stop_suivant_respecte_apres_l_avoir_perdu_de_vue():
+    fsm = DecisionFSM()
+    voir(fsm, 'stop')
+    fsm.cycle(0.0)
+    fsm.cycle(3.0)
+    for t in (9.0, 9.5, 10.1):           # plus aucun stop vu
+        rien(fsm)
+        fsm.cycle(t)
+    voir(fsm, 'stop')                    # le stop suivant
+    assert fsm.cycle(10.5).etat == ARRET_STOP
 
 
 def test_detection_isolee_ignoree():
@@ -133,7 +171,8 @@ def test_toutes_branches_interdites_donne_demi_tour():
     voir(fsm, 'sens_interdit', cx=0.5)
     voir(fsm, 'interdit_droite')
     fsm.maj_intersection(True)
-    s = fsm.cycle(0.0)
+    assert fsm.cycle(0.0).etat != DEMI_TOUR      # impasse à confirmer (delai_impasse)
+    s = fsm.cycle(1.0)
     assert s.etat == DEMI_TOUR and s.demander_demi_tour
 
 
@@ -248,8 +287,63 @@ def test_seule_ouverture_interdite_donne_demi_tour():
     voir(fsm, 'interdit_gauche')
     rien(fsm)
     fsm.maj_intersection(True)
-    s = fsm.cycle(0.0)
+    fsm.cycle(0.0)
+    s = fsm.cycle(1.0)
     assert s.etat == DEMI_TOUR and s.demander_demi_tour
+
+
+def test_pied_du_t_attend_la_deuxieme_ouverture():
+    # Gazebo, J2 par le sud : « droite » (interdite) est vue 0,2 s avant « gauche ».
+    # Avant : demi-tour immédiat sur l'ouverture incomplète.
+    fsm = DecisionBT()
+    voir(fsm, 'interdit_droite')
+    rien(fsm)
+    fsm.maj_ouvertures([DROITE])
+    fsm.maj_intersection(True)
+    assert fsm.cycle(0.0).etat == SUIVRE
+    fsm.maj_ouvertures([GAUCHE, DROITE])
+    s = fsm.cycle(0.2)
+    assert s.etat == CHOIX_BRANCHE and s.branche_choisie == GAUCHE
+
+
+def test_impasse_remise_a_zero_en_sortant_de_l_intersection():
+    fsm = DecisionBT()
+    fsm.maj_ouvertures([GAUCHE])
+    voir(fsm, 'interdit_gauche')
+    rien(fsm)
+    fsm.maj_intersection(True)
+    fsm.cycle(0.0)
+    fsm.maj_intersection(False)
+    fsm.cycle(0.5)
+    fsm.maj_intersection(True)
+    voir(fsm, 'interdit_gauche')
+    rien(fsm)
+    assert fsm.cycle(1.2).etat != DEMI_TOUR      # le chrono repart de 1.2 s
+    assert fsm.cycle(2.2).etat == DEMI_TOUR
+
+
+def test_sens_interdit_seule_la_vue_la_plus_proche_compte():
+    # Gazebo, J3 par le nord : à 0,8 m le panneau (posé à gauche de
+    # l'intersection) paraît au centre, puis à gauche en approchant. Avant :
+    # tout_droit et gauche interdits, donc demi-tour.
+    fsm = DecisionBT()
+    voir(fsm, 'sens_interdit', cx=0.4, aire=0.004)
+    assert fsm.branches_interdites == {TOUT_DROIT}
+    voir(fsm, 'sens_interdit', cx=0.15, aire=0.02)
+    assert fsm.branches_interdites == {GAUCHE}
+    voir(fsm, 'sens_interdit', cx=0.5, aire=0.005)   # revu de plus loin : ignoré
+    assert fsm.branches_interdites == {GAUCHE}
+    fsm.maj_ouvertures([GAUCHE, TOUT_DROIT])
+    fsm.maj_intersection(True)
+    assert fsm.cycle(0.0).branche_choisie == TOUT_DROIT
+
+
+def test_sens_interdit_ne_retire_pas_une_autre_interdiction():
+    fsm = DecisionBT()
+    voir(fsm, 'interdit_gauche')
+    voir(fsm, 'sens_interdit', cx=0.1, aire=0.004)       # gauche, de loin
+    voir(fsm, 'sens_interdit', cx=0.9, aire=0.02)        # puis droite, de près
+    assert fsm.branches_interdites == {GAUCHE, DROITE}
 
 
 # --- Feu : topic muet ou périmé -----------------------------------------
@@ -280,3 +374,158 @@ def test_etat_du_feu_rafraichi_reste_valable():
     for t in range(6):
         fsm.maj_feu('rouge', float(t))
         assert fsm.cycle(float(t) + 0.5).etat == ATTENTE_FEU
+
+
+# --- Où s'arrêter : la caméra arme, le LiDAR dit où ---------------------
+
+
+def test_stop_arme_de_loin_arret_a_l_entree_de_l_intersection():
+    fsm = DecisionBT()
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'stop', 0.8)
+    assert fsm.cycle(0.0).etat == SUIVRE          # armé, mais pas encore à la ligne
+    fsm.ctx.maj_odometrie(0.5)
+    voir_a(fsm, 'stop', 0.3, n=1)
+    assert fsm.cycle(1.0).etat == SUIVRE
+    fsm.ctx.maj_jonction_devant(True)              # LiDAR : l'intersection commence
+    assert fsm.cycle(1.5).etat == ARRET_STOP
+
+
+def test_stop_lointain_n_arme_pas():
+    fsm = DecisionBT()
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'stop', 1.5)
+    fsm.ctx.maj_jonction_devant(True)
+    assert fsm.cycle(0.0).etat == SUIVRE
+
+
+def test_stop_sans_intersection_arret_de_secours_a_l_odometrie():
+    fsm = DecisionBT()
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'stop', 0.6)                       # panneau à 0,6 m
+    rien(fsm)                                      # puis sorti de l'image
+    fsm.ctx.maj_odometrie(0.70)
+    assert fsm.cycle(1.0).etat == SUIVRE           # 0,6 + 0,15 pas encore atteint
+    fsm.ctx.maj_odometrie(0.76)
+    assert fsm.cycle(2.0).etat == ARRET_STOP
+
+
+def test_panneau_coupe_ne_fausse_pas_la_distance():
+    fsm = DecisionBT()
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'stop', 0.5)
+    fsm.ctx.maj_odometrie(0.2)
+    voir_a(fsm, 'stop', 0.9, coupee=True)         # boîte coupée : paraît plus loin
+    assert fsm.ctx.armes['stop'] == pytest.approx(0.5)
+
+
+def test_feu_rouge_arret_a_l_intersection_puis_vert():
+    fsm = DecisionBT()
+    fsm.ctx.maj_odometrie(0.0)
+    fsm.maj_feu('rouge', 0.0)
+    voir_a(fsm, 'feu_rouge', 0.8, hauteur_reelle=0.125)
+    assert fsm.cycle(0.1).etat == SUIVRE           # feu vu de loin : on avance
+    fsm.ctx.maj_jonction_devant(True)
+    assert fsm.cycle(0.2).etat == ATTENTE_FEU
+    fsm.maj_feu('vert', 5.0)
+    assert fsm.cycle(5.0).etat == SUIVRE
+    fsm.maj_intersection(True)
+    fsm.maj_feu('rouge', 6.0)                      # repasse au rouge pendant la traversée
+    assert fsm.cycle(6.0).etat != ATTENTE_FEU
+
+
+def test_feu_vert_a_l_arrivee_puis_rouge_dans_l_intersection():
+    fsm = DecisionBT()
+    fsm.ctx.maj_odometrie(0.0)
+    fsm.maj_feu('vert', 0.0)
+    voir_a(fsm, 'feu_vert', 0.7, hauteur_reelle=0.125)
+    fsm.ctx.maj_jonction_devant(True)
+    assert fsm.cycle(0.1).etat == SUIVRE
+    fsm.maj_intersection(True)                     # engagé
+    fsm.cycle(0.5)
+    fsm.maj_feu('rouge', 1.0)
+    assert fsm.cycle(1.0).etat != ATTENTE_FEU
+
+
+# --- Feu par la caméra seule (source_feu = vision, détecteur ONNX) --------
+
+
+def test_feu_vision_seule_ignore_le_topic():
+    fsm = DecisionBT(Parametres(source_feu='vision'))
+    fsm.ctx.maj_odometrie(0.0)
+    fsm.maj_feu('vert', 0.0)                       # le topic dit vert : ignoré
+    voir_a(fsm, 'feu_rouge', 0.6, hauteur_reelle=0.125)
+    fsm.ctx.maj_jonction_devant(True)
+    assert fsm.cycle(0.1).etat == ATTENTE_FEU
+    fsm.maj_feu('vert', 1.0)
+    voir_a(fsm, 'feu_rouge', 0.5, n=1, hauteur_reelle=0.125)
+    assert fsm.cycle(1.0).etat == ATTENTE_FEU      # la caméra voit toujours rouge
+
+
+def test_feu_vision_repart_apres_cinq_images_de_vert():
+    fsm = DecisionBT(Parametres(source_feu='vision'))
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'feu_rouge', 0.6, hauteur_reelle=0.125)
+    fsm.ctx.maj_jonction_devant(True)
+    assert fsm.cycle(0.1).etat == ATTENTE_FEU
+    for k in range(4):                             # 4 images de vert : pas assez
+        voir_a(fsm, 'feu_vert', 0.5, n=1, hauteur_reelle=0.125)
+        assert fsm.cycle(0.2 + 0.1 * k).etat == ATTENTE_FEU
+    voir_a(fsm, 'feu_vert', 0.5, n=1, hauteur_reelle=0.125)
+    assert fsm.cycle(0.7).etat == SUIVRE
+
+
+def test_feu_vision_confusion_isolee_ne_fait_pas_repartir():
+    fsm = DecisionBT(Parametres(source_feu='vision'))
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'feu_rouge', 0.6, hauteur_reelle=0.125)
+    fsm.ctx.maj_jonction_devant(True)
+    fsm.cycle(0.1)
+    for k in range(20):                            # vert 3 images sur 4
+        classe = 'feu_rouge' if k % 4 == 3 else 'feu_vert'
+        voir_a(fsm, classe, 0.5, n=1, hauteur_reelle=0.125)
+        assert fsm.cycle(0.2 + 0.1 * k).etat == ATTENTE_FEU
+
+
+def test_feu_vision_hors_champ_reste_arrete():
+    fsm = DecisionBT(Parametres(source_feu='vision'))
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'feu_rouge', 0.6, hauteur_reelle=0.125)
+    fsm.ctx.maj_jonction_devant(True)
+    fsm.cycle(0.1)
+    for k in range(50):                            # 5 s sans aucune détection
+        rien(fsm)
+        assert fsm.cycle(0.2 + 0.1 * k).etat == ATTENTE_FEU
+
+
+def test_feu_arret_a_distance_avant_l_intersection():
+    # feu de l'autre côté de l'intersection : arrêt à 0,50 m de lui, sans attendre
+    # l'entrée de l'intersection (sinon il sort du haut de l'image)
+    fsm = DecisionBT(Parametres(source_feu='vision'))
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'feu_rouge', 0.9, hauteur_reelle=0.125)       # feu à odométrie 0,9
+    fsm.ctx.maj_odometrie(0.35)
+    voir_a(fsm, 'feu_rouge', 0.55, n=1, hauteur_reelle=0.125)
+    assert fsm.cycle(1.0).etat == SUIVRE                      # encore à 0,55 m
+    fsm.ctx.maj_odometrie(0.41)
+    voir_a(fsm, 'feu_rouge', 0.49, n=1, hauteur_reelle=0.125)
+    assert fsm.cycle(1.5).etat == ATTENTE_FEU                 # 0,49 m : arrêt
+
+
+def test_feu_coupe_en_haut_garde_le_point_d_arret():
+    fsm = DecisionBT(Parametres(source_feu='vision'))
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'feu_rouge', 0.9, hauteur_reelle=0.125)
+    fsm.ctx.maj_odometrie(0.3)
+    voir_a(fsm, 'feu_rouge', 1.2, n=1, hauteur_reelle=0.125, coupee=True)  # paraît loin
+    assert fsm.ctx.armes['feu'] == pytest.approx(0.9)
+
+
+def test_feu_jonction_reste_un_garde_fou():
+    fsm = DecisionBT(Parametres(source_feu='vision'))
+    fsm.ctx.maj_odometrie(0.0)
+    voir_a(fsm, 'feu_rouge', 0.9, hauteur_reelle=0.125)
+    fsm.ctx.maj_odometrie(0.1)                                # odométrie en retard
+    fsm.ctx.maj_jonction_devant(True)
+    voir_a(fsm, 'feu_rouge', 0.8, n=1, hauteur_reelle=0.125)
+    assert fsm.cycle(0.5).etat == ATTENTE_FEU

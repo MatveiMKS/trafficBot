@@ -6,7 +6,7 @@ Les modèles de panneaux viennent de scripts/gen_signs.py (dossier models/).
 
 Plan du circuit v2 (mètres, vue de dessus, le robot tourne dans le sens trigo) :
 
-   y=2.4    ╭──────────J2──────────╮      J2 : feu (venant de l'est),
+   y=2.4    ╭──────────J2──────────╮      J2 : feu (venant de l'est, de l'autre côté),
             │           │          │           interdit_droite (venant du sud)
    y=1.2    │           J3────┤mur │      J3 : sens_interdit à l'entrée de la voie est
             │           │          │
@@ -22,6 +22,8 @@ est. Les lignes au sol restent en décor.
 Panneaux et feu : fixés contre la face intérieure du mur de droite, au-dessus du
 robot (bas du panneau à 22 cm, robot haut de 19 cm). Ils débordent de 10 cm sur le
 couloir : aucun mur ne les cache à la caméra (13 cm) et le LiDAR passe dessous.
+Les panneaux sont avant l'intersection ; le feu est de l'autre côté (après le bord
+opposé), pour rester visible du robot arrêté à l'entrée de l'intersection.
 """
 
 import math
@@ -73,12 +75,17 @@ WALLS = {
 
 # Panneaux : (modèle, intersection, direction de déplacement du robot qui arrive,
 #             recul le long de la route en m)
-# Le panneau est fixé au mur de droite, avant l'intersection, face au robot.
+# Le panneau est fixé au mur de droite, face au robot. Recul >= 0 : avant
+# l'intersection. Recul < 0 : de l'autre côté de l'intersection, à |recul| m après
+# son bord (comme un feu de l'autre côté du carrefour) : le robot arrêté à l'entrée
+# le voit encore. Le feu de J2 est juste après le coin (centre 4 cm après le bord,
+# la moitié de sa largeur) ; la décision s'arrête à distance_arret_feu (0,50 m) de
+# lui, avant l'intersection, car plus près son haut sort de l'image.
 SIGNS = [
     ('sign_interdit_gauche', 'J1', (1, 0), 0.25),
     ('sign_stop', 'J1', (1, 0), 0.06),
     ('sign_interdit_droite', 'J1', (0, -1), 0.06),
-    ('traffic_light', 'J2', (-1, 0), 0.06),
+    ('traffic_light', 'J2', (-1, 0), -0.04),
     ('sign_interdit_droite', 'J2', (0, 1), 0.06),
 ]
 # Sens interdit : dans l'intersection J3, côté voie est, au-dessus du robot,
@@ -211,11 +218,14 @@ def junction_walls(name, center, closed):
 
 
 def sign_pose(junction, travel, back):
-    """Pose d'un panneau fixé au mur de droite, avant l'intersection, face au robot."""
+    """Pose d'un panneau fixé au mur de droite, face au robot.
+
+    back >= 0 : avant l'intersection ; back < 0 : après son bord opposé.
+    """
     cx, cy = JUNCTIONS[junction]['center']
     dx, dy = travel
     rx, ry = dy, -dx                      # droite du robot
-    d = H + back
+    d = H + back if back >= 0 else -(H - back)
     x = cx - dx * d + rx * SIGN_LATERAL
     y = cy - dy * d + ry * SIGN_LATERAL
     yaw = math.atan2(-dy, -dx)            # la face (+X du modèle) regarde le robot

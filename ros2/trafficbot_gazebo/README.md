@@ -33,6 +33,7 @@ ros2 launch trafficbot_gazebo circuit.launch.py
 | `traffic_light_sim` | `true` | faire changer le feu (`false` : feu fixe au rouge) |
 | `caster_friction` | `0.01` | frottement du patin arrière du robot en simulation (`''` : URDF du prof tel quel, voir plus bas) |
 | `ground_truth` | `true` | publier `/traffic/detections` depuis Gazebo (`false` quand le vrai détecteur tourne) |
+| `software_rendering` | `false` | rendu logiciel (llvmpipe) des capteurs du serveur Gazebo ; à mettre à `true` si le LiDAR renvoie des quarts de scan à `-inf` (vu avec Intel/Mesa dans la distrobox : le robot s'arrête dans le virage SE). Simulation ~25 % plus lente ; la fenêtre garde le GPU |
 
 Topics publiés : `/camera/image_raw` (640 × 480 rgb8, ~30 Hz), `/camera/camera_info`, `/scan`, `/odom`, `/imu`, `/tf`, `/joint_states`, `/clock`, `/traffic_light/state`, `/traffic/detections`, `/gazebo/pose_info`. Commande : `/cmd_vel`.
 
@@ -50,13 +51,13 @@ Boucle de 4 × 2,4 m avec une voie centrale et trois intersections en T. Couloir
 | --- | --- | --- |
 | J1 (2.0, 0) | de l'ouest | stop + interdit_gauche |
 | J1 | du nord | interdit_droite |
-| J2 (2.0, 2.4) | de l'est | feu (rouge au démarrage, puis alterne rouge / vert) |
+| J2 (2.0, 2.4) | de l'est | feu (rouge au démarrage, puis alterne rouge / vert), **de l'autre côté de l'intersection**, au coin (x = 1,81) |
 | J2 | du sud | interdit_droite |
 | J3 (2.0, 1.2) | voie est, fermée par un mur | sens_interdit |
 
 ## Panneaux et feu
 
-Les panneaux font 10 cm et le feu 8 × 12,5 cm, centre à 27 cm du sol. Ils sont fixés contre la face intérieure du mur de droite, au-dessus du robot (bas des panneaux à 22 cm, robot haut de 19 cm) et débordent de 10 cm sur le couloir : aucun mur ne les cache à la caméra (13 cm) et le LiDAR passe dessous. Ils restent visibles dans l'image jusqu'à environ 35 cm. Le sens interdit de J3 est dans l'intersection, côté voie est. Pas de mât ni de collision. Les sources sont les SVG de `signs/` (`feu_rouge.svg` = rouge allumé, `feu_vert.svg` = vert allumé) ; les mêmes fichiers servent à imprimer les panneaux du circuit réel.
+Les panneaux font 10 cm et le feu 8 × 12,5 cm, centre à 27 cm du sol. Ils sont fixés contre la face intérieure du mur de droite, au-dessus du robot (bas des panneaux à 22 cm, robot haut de 19 cm) et débordent de 10 cm sur le couloir : aucun mur ne les cache à la caméra (13 cm) et le LiDAR passe dessous. Ils restent visibles dans l'image jusqu'à environ 35 cm. Le sens interdit de J3 est dans l'intersection, côté voie est. Le feu de J2 est **de l'autre côté de l'intersection**, juste après le coin (comme un feu de carrefour vu de face). Le robot s'arrête à 50 cm de lui (`distance_arret_feu`, voir `docs/BEHAVIOR_TREE.md`), environ 15 cm avant l'intersection : plus près, le haut du feu (27 cm du sol, caméra à 13 cm) sort de l'image. Il reste visible en entier pendant toute l'attente. Dans `scripts/gen_circuit.py`, un recul négatif dans `SIGNS` place un panneau après l'intersection. Pas de mât ni de collision. Les sources sont les SVG de `signs/` (`feu_rouge.svg` = rouge allumé, `feu_vert.svg` = vert allumé) ; les mêmes fichiers servent à imprimer les panneaux du circuit réel.
 
 Comme interdit_gauche et interdit_droite ne diffèrent que par la flèche, **pas de retournement horizontal en augmentation de données**.
 

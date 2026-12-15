@@ -3,12 +3,26 @@ decision:
     image_width: 320            # taille de l'image d'entrée du détecteur
     image_height: 320
     score_min: 0.5              # score minimal d'une détection
-    aire_min: 0.02              # panneau « proche » : boîte >= 2 % de l'image
+    aire_min: 0.02              # sans hauteur de boîte seulement : « proche » à 2 % de l'image
+    # Stop et feu : la caméra arme l'arrêt (panneau confirmé à moins de distance_armement,
+    # distance estimée par la hauteur de la boîte), le robot s'arrête à l'entrée de
+    # l'intersection vue par le LiDAR (/traffic/junction_ahead). Sans intersection : après
+    # distance du panneau + marge_sans_jonction (odométrie).
+    distance_armement: 1.0      # m
+    marge_sans_jonction: 0.15   # m
+    distance_arret_feu: 0.50    # m, feu : arrêt à cette distance pour le voir en entier
+    focale_y: 1.155             # focale / hauteur d'image ; remplacée par /camera/camera_info
+    hauteur_stop: 0.10          # m, panneau stop
+    hauteur_feu: 0.125          # m, boîtier du feu
     images_confirmation: 3      # images consécutives avant de croire un panneau
     duree_stop: 3.0             # s
     delai_grace_stop: 5.0       # s pendant lesquelles on ignore le stop après être reparti
+    oubli_stop: 1.0             # s sans voir le stop avant qu'un stop puisse redéclencher
     distance_mur: 0.35          # m
     timeout_feu: 2.0            # s sans message du feu : on se rabat sur la vision
+    source_feu: topic           # topic (feu connecté) | vision (caméra seule, mis par detector:=onnx)
+    images_confirmation_vert: 5 # vision seule : images consécutives de vert pour repartir
+    delai_impasse: 1.0          # s sans branche autorisée à l'intersection avant le demi-tour
     demi_angle_mur_deg: 20.0    # cône devant le robot pour chercher le mur
     preference_branches: ['tout_droit', 'droite', 'gauche']
     duree_demi_tour_simule: 3.0 # s, tant que le serveur /u_turn (#8) n'existe pas

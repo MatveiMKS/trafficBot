@@ -2780,7 +2780,7 @@
     <include>
       <uri>model://traffic_light_rouge</uri>
       <name>traffic_light_J2_rouge</name>
-      <pose>2.2100 2.5000 0 0 0 0.0000</pose>
+      <pose>1.8100 2.5000 0 0 0 0.0000</pose>
     </include>
     <include>
       <uri>model://sign_interdit_droite</uri>
