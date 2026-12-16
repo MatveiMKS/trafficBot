@@ -10,9 +10,11 @@ simulation.launch.py : Gazebo (robot.launch.py), détecteur vérité terrain, be
 tree, mux /cmd_vel, suivi de couloir et serveur de demi-tour. Le feu
 (/traffic_light/state) et l'horloge sont partagés.
 
-Le nœud `flotte` coordonne les deux robots (flotte.py) :
+coordination:=lidar (défaut) : chaque robot évite l'autre avec son seul LiDAR, comme sur
+les vrais robots (robots_lidar.py). coordination:=gazebo : le nœud `flotte` coordonne les
+deux robots avec les poses exactes de Gazebo (flotte.py). Dans les deux cas :
   - distance de sécurité : un robot s'arrête derrière l'autre (DISTANCE_SECURITE) ;
-  - intersections : un robot à la fois, le stop cède le passage (CEDER_PASSAGE) ;
+  - intersections : un robot à la fois (CEDER_PASSAGE) ;
   - face à face dans un couloir : robot2 fait demi-tour, robot1 attend.
 
 Positions de départ par défaut, choisies pour que les deux robots se disputent J2 :
@@ -22,7 +24,7 @@ Positions de départ par défaut, choisies pour que les deux robots se disputent
 Le premier engagé passe, l'autre cède ; ensuite ils roulent l'un derrière l'autre
 vers l'ouest et le second garde ses distances. Pour un simple suivi en file :
 x1:=3.0 y1:=0.0 yaw1:=0.0 x2:=2.0 y2:=0.0 yaw2:=0.0.
-Suivre : ros2 topic echo /robot1/decision/state, /flotte/reservations.
+Suivre : ros2 topic echo /robot1/decision/state (et /flotte/reservations avec gazebo).
 """
 
 import os
@@ -33,12 +35,14 @@ from ament_index_python.packages import (PackageNotFoundError,
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, GroupAction,
                             IncludeLaunchDescription, LogInfo, OpaqueFunction)
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node, PushRosNamespace
 
 ROBOTS = ('robot1', 'robot2')
 DEPARTS = {'robot1': ('6.0', '4.8', '3.1416'), 'robot2': ('4.0', '3.2', '1.5708')}
+ECART_FACE_A_FACE = 10.0     # s, plus long qu'un demi-tour
 SIM_TIME = {'use_sim_time': True}
 
 
@@ -78,6 +82,15 @@ def chaine_robot(context, ns):
              parameters=[params_du_noeud(os.path.join(pkg, 'config', 'cmd_vel_mux.yaml'),
                                          'cmd_vel_mux'), SIM_TIME]),
     ]
+    if lc('coordination') == 'lidar':
+        # délai différent pour chaque robot : le dernier fait demi-tour, les autres attendent
+        rang = len(ROBOTS) - 1 - ROBOTS.index(ns)
+        params = params_du_noeud(os.path.join(pkg, 'config', 'robots_lidar.yaml'),
+                                 'robots_lidar')
+        params['delai_face_a_face'] += ECART_FACE_A_FACE * rang
+        actions.append(Node(package='trafficbot_decision', executable='robots_lidar',
+                            name='robots_lidar', output='screen',
+                            parameters=[params, SIM_TIME]))
     try:
         lane = get_package_share_directory('trafficbot_lane')
     except PackageNotFoundError:
@@ -117,10 +130,16 @@ def generate_launch_description():
         output='screen',
         parameters=[os.path.join(pkg, 'config', 'flotte.yaml'),
                     {'robots': list(ROBOTS)}, SIM_TIME],
+        condition=IfCondition(PythonExpression(
+            ["'", LaunchConfiguration('coordination'), "' == 'gazebo'"])),
     )
 
     args = [
         DeclareLaunchArgument('gui', default_value='true', description='Fenêtre Gazebo'),
+        DeclareLaunchArgument('coordination', default_value='lidar',
+                              choices=['lidar', 'gazebo'],
+                              description='lidar : chaque robot avec son LiDAR ; '
+                                          'gazebo : nœud flotte, poses exactes'),
         DeclareLaunchArgument('ground_truth', default_value='true',
                               description='Détecteur vérité terrain de chaque robot'),
         DeclareLaunchArgument('traffic_light_sim', default_value='true',
