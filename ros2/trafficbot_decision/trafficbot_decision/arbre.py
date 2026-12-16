@@ -106,6 +106,8 @@ class ArretStop(Action):
     def sortir(self):
         # Le délai de grâce part de là : le stop est encore dans l'image.
         self.ctx.t_fin_dernier_stop = self.ctx.t
+        self.ctx.stop_respecte = True
+        self.ctx.armes.pop('stop', None)
 
 
 class AttendreVert(Action):
@@ -115,6 +117,11 @@ class AttendreVert(Action):
 
     def avancer(self):
         return Status.SUCCESS if self.ctx.feu_vert() else Status.RUNNING
+
+    def sortir(self):
+        # Vert : on passe. Le feu ne doit plus arrêter le robot dans l'intersection.
+        if self.ctx.feu_vert():
+            self.ctx.armes.pop('feu', None)
 
 
 class ChoisirBranche(Action):
@@ -127,6 +134,7 @@ class ChoisirBranche(Action):
     etat = CHOIX_BRANCHE
 
     def entrer(self):
+        self.ctx.t_debut_impasse = None
         branche = self.ctx.branches_autorisees()[0]
         self.ctx.branche_choisie = branche
         self.ctx.sorties.branche_choisie = branche
@@ -136,7 +144,7 @@ class ChoisirBranche(Action):
         # Interrompue par un stop ou un feu au milieu de l'intersection : on garde
         # les interdictions pour la reprise. Sinon l'intersection est passée.
         if not self.ctx.a_intersection:
-            self.ctx.branches_interdites.clear()
+            self.ctx.effacer_interdictions()
 
 
 class DemanderDemiTour(py_trees.behaviour.Behaviour):
@@ -147,6 +155,9 @@ class DemanderDemiTour(py_trees.behaviour.Behaviour):
         self.ctx = ctx
 
     def update(self):
+        # attendre que les ouvertures se stabilisent (pied d'un T) avant de conclure
+        if not self.ctx.impasse_confirmee():
+            return Status.RUNNING
         self.ctx.demi_tour_demande = True
         return Status.SUCCESS
 
@@ -166,7 +177,7 @@ class DemiTour(Action):
     def sortir(self):
         # On repart dans l'autre sens : les panneaux vus avant ne s'appliquent pas.
         self.ctx.demi_tour_demande = False
-        self.ctx.branches_interdites.clear()
+        self.ctx.effacer_interdictions()
 
 
 # ----------------------------------------------------------------------

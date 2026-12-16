@@ -21,7 +21,7 @@
     </scene>
     <gui fullscreen="0">
       <camera name="user_camera">
-        <pose>0.60 0 2.0 0 1.5707 0</pose>
+        <pose>1.20 0 3.0 0 1.5707 0</pose>
       </camera>
     </gui>
     <light type="directional" name="sun">
@@ -38,7 +38,7 @@
           <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
         </collision>
         <visual name="floor">
-          <geometry><plane><normal>0 0 1</normal><size>4 2</size></plane></geometry>
+          <geometry><plane><normal>0 0 1</normal><size>3.4 2</size></plane></geometry>
           <material>
             <ambient>0.12 0.12 0.12 1</ambient>
             <diffuse>0.12 0.12 0.12 1</diffuse>
@@ -51,8 +51,8 @@
       <static>true</static>
       <link name="link">
         <visual name="couloir_l">
-          <pose>0.6000 0.1500 0.0015 0 0 0.0000</pose>
-          <geometry><box><size>1.2200 0.02 0.002</size></box></geometry>
+          <pose>1.2000 0.3000 0.0015 0 0 0.0000</pose>
+          <geometry><box><size>2.4200 0.02 0.002</size></box></geometry>
           <material>
             <ambient>0.95 0.95 0.95 1</ambient>
             <diffuse>0.95 0.95 0.95 1</diffuse>
@@ -60,8 +60,8 @@
           </material>
         </visual>
         <visual name="couloir_r">
-          <pose>0.6000 -0.1500 0.0015 0 0 0.0000</pose>
-          <geometry><box><size>1.2200 0.02 0.002</size></box></geometry>
+          <pose>1.2000 -0.3000 0.0015 0 0 0.0000</pose>
+          <geometry><box><size>2.4200 0.02 0.002</size></box></geometry>
           <material>
             <ambient>0.95 0.95 0.95 1</ambient>
             <diffuse>0.95 0.95 0.95 1</diffuse>
@@ -75,39 +75,39 @@
       <static>true</static>
       <link name="link">
         <collision name="mur_couloir_l_c">
-          <pose>0.6000 0.1600 0.1250 0 0 0.0000</pose>
-          <geometry><box><size>1.2200 0.02 0.25</size></box></geometry>
+          <pose>1.2000 0.3100 0.1250 0 0 0.0000</pose>
+          <geometry><box><size>2.4200 0.02 0.25</size></box></geometry>
         </collision>
         <visual name="mur_couloir_l_v">
-          <pose>0.6000 0.1600 0.1250 0 0 0.0000</pose>
-          <geometry><box><size>1.2200 0.02 0.25</size></box></geometry>
+          <pose>1.2000 0.3100 0.1250 0 0 0.0000</pose>
+          <geometry><box><size>2.4200 0.02 0.25</size></box></geometry>
           <material><ambient>0.62 0.47 0.30 1</ambient><diffuse>0.62 0.47 0.30 1</diffuse></material>
         </visual>
         <collision name="mur_couloir_r_c">
-          <pose>0.6000 -0.1600 0.1250 0 0 0.0000</pose>
-          <geometry><box><size>1.2200 0.02 0.25</size></box></geometry>
+          <pose>1.2000 -0.3100 0.1250 0 0 0.0000</pose>
+          <geometry><box><size>2.4200 0.02 0.25</size></box></geometry>
         </collision>
         <visual name="mur_couloir_r_v">
-          <pose>0.6000 -0.1600 0.1250 0 0 0.0000</pose>
-          <geometry><box><size>1.2200 0.02 0.25</size></box></geometry>
+          <pose>1.2000 -0.3100 0.1250 0 0 0.0000</pose>
+          <geometry><box><size>2.4200 0.02 0.25</size></box></geometry>
           <material><ambient>0.62 0.47 0.30 1</ambient><diffuse>0.62 0.47 0.30 1</diffuse></material>
         </visual>
         <collision name="mur_fond_east_c">
-          <pose>1.2100 0.0000 0.1250 0 0 1.5708</pose>
-          <geometry><box><size>0.3400 0.02 0.25</size></box></geometry>
+          <pose>2.4100 0.0000 0.1250 0 0 1.5708</pose>
+          <geometry><box><size>0.6400 0.02 0.25</size></box></geometry>
         </collision>
         <visual name="mur_fond_east_v">
-          <pose>1.2100 0.0000 0.1250 0 0 1.5708</pose>
-          <geometry><box><size>0.3400 0.02 0.25</size></box></geometry>
+          <pose>2.4100 0.0000 0.1250 0 0 1.5708</pose>
+          <geometry><box><size>0.6400 0.02 0.25</size></box></geometry>
           <material><ambient>0.62 0.47 0.30 1</ambient><diffuse>0.62 0.47 0.30 1</diffuse></material>
         </visual>
         <collision name="mur_entree_west_c">
           <pose>-0.0100 0.0000 0.1250 0 0 1.5708</pose>
-          <geometry><box><size>0.3400 0.02 0.25</size></box></geometry>
+          <geometry><box><size>0.6400 0.02 0.25</size></box></geometry>
         </collision>
         <visual name="mur_entree_west_v">
           <pose>-0.0100 0.0000 0.1250 0 0 1.5708</pose>
-          <geometry><box><size>0.3400 0.02 0.25</size></box></geometry>
+          <geometry><box><size>0.6400 0.02 0.25</size></box></geometry>
           <material><ambient>0.62 0.47 0.30 1</ambient><diffuse>0.62 0.47 0.30 1</diffuse></material>
         </visual>
       </link>

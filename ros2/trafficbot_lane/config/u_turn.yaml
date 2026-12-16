@@ -24,6 +24,7 @@ u_turn_server:
     correction_max_deg: 25.0    # correction plus grande : mesure non crue
     scans_attente: 2            # scans à l'arrêt avant de mesurer
     essais_alignement: 4
+    fit_half_deg_alignement: 25.0  # secteur des murs latéraux (le mur du fond reste hors champ)
     vitesse_alignement_min: 0.15  # rad/s
     # Recentrage (distances gauche et droite égales)
     recentrage: true
@@ -33,9 +34,9 @@ u_turn_server:
     timeout: 25.0               # s
     frequence: 20.0             # Hz, commande et retour de l'action
     # Analyse des murs (comme corridor.yaml)
-    corridor_width: 0.30
+    corridor_width: 0.60
     fit_half_deg: 40.0
-    fit_max_range: 0.45
+    fit_max_range: 0.90
     fit_min_points: 8
     fit_max_angle_deg: 30.0
     fit_max_residual: 0.015
@@ -45,3 +46,4 @@ u_turn_server:
     kd: 0.2
     wheel_separation: 0.16
     min_wheel_speed: 0.02
+    inf_block_min: 80           # quart aveugle du gpu_lidar simulé, ignoré

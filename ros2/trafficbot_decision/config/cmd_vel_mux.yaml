@@ -1,7 +1,11 @@
 cmd_vel_mux:
   ros__parameters:
     frequence: 20.0                 # Hz, publication sur /cmd_vel (comme le behavior tree)
-    timeout_etat: 0.5               # s sans /decision/state : vitesse nulle
-    timeout_source: 0.5             # s sans commande de la source active : vitesse nulle
+    # Le suivi de couloir publie à chaque scan (LiDAR à 5 Hz). En simulation chargée
+    # (rendu logiciel, détecteur ONNX), des scans arrivent toutes les 0,6 s : à 0,5 s,
+    # le mux coupait sans cesse le moteur et le robot avançait par à-coups. 1 s =
+    # 5 périodes du LiDAR, 12 cm parcourus au plus avant l'arrêt de sécurité.
+    timeout_etat: 1.0               # s sans /decision/state : vitesse nulle
+    timeout_source: 1.0             # s sans commande de la source active : vitesse nulle
     demi_tour_simule: true          # pivoter sur place tant que personne ne publie /cmd_vel/u_turn (#8)
     vitesse_demi_tour_simule: 1.047 # rad/s, π/3 : 180° pendant duree_demi_tour_simule (3 s) du BT

@@ -14,7 +14,7 @@ flowchart LR
     det -- /traffic/detections --> bt[trafficbot_decision]
     feu[Feu connecté] -- /traffic_light/state --> bt
     lidar[LiDAR] -- /scan --> bt
-    lane[suivi de couloir] -- /traffic/at_intersection<br>/traffic/openings --> bt
+    lane[suivi de couloir] -- /traffic/at_intersection<br>/traffic/junction_ahead<br>/traffic/openings --> bt
     bt -- /decision/state --> lane
     bt -- /traffic/branch_choice --> lane
     bt -- /traffic/forbidden_branches --> lane
@@ -74,8 +74,8 @@ Quand une action se termine, l'arbre est tiqué une seconde fois dans le même c
 | Condition | Vraie quand |
 | --- | --- |
 | Cul-de-sac ? | mur devant (distance LiDAR minimale dans un cône de ±20° < `distance_mur`) **et** aucune ouverture sur `/traffic/openings` ; ou une impasse a demandé un demi-tour ; ou le demi-tour est en cours |
-| Feu bloquant ? | un feu (`feu_rouge` ou `feu_vert`) est proche et le topic du feu vaut `rouge` ou `orange` ; ou l'attente est en cours |
-| Stop à respecter ? | un `stop` est proche et le robot n'est pas dans le délai de grâce ; ou l'arrêt est en cours |
+| Feu bloquant ? | un feu armé et le robot à son point d'arrêt (voir [Où s'arrêter](#où-sarrêter-au-stop-et-au-feu)), et le topic du feu vaut `rouge` ou `orange` ; ou l'attente est en cours |
+| Stop à respecter ? | un `stop` armé, le robot à son point d'arrêt, hors délai de grâce et pas déjà respecté ; ou l'arrêt est en cours |
 | À l'intersection ? | `/traffic/at_intersection` vaut `true` |
 | Branche autorisée ? | il reste une branche ouverte et non interdite ; ou la traversée est en cours |
 
@@ -94,18 +94,37 @@ Les nœuds de l'arbre partagent un objet `Contexte` (`contexte.py`), qui joue le
 Une détection seule ne déclenche rien. Une classe est prise en compte si :
 
 - son score est au moins `score_min` (0,5) ;
-- elle apparaît sur `images_confirmation` (3) messages consécutifs ;
-- pour le stop et le feu, elle est **proche** : aire de la boîte au moins `aire_min` (2 %) de l'image.
+- elle apparaît sur `images_confirmation` (3) messages consécutifs.
+
+Pour le stop et le feu, la détection ne dit pas *où* s'arrêter : voir ci-dessous.
 
 Les interdictions sont mémorisées dès qu'elles sont confirmées, même de loin, car on les voit avant d'arriver à l'intersection.
 
+### Où s'arrêter au stop et au feu
+
+La caméra **arme** l'arrêt, le LiDAR dit **où** :
+
+1. Un `stop` ou un feu confirmé à moins de `distance_armement` (1 m) arme l'arrêt. La distance vient de la hauteur de la boîte (modèle sténopé : `distance = focale_y × hauteur réelle / hauteur de la boîte`, avec `focale_y` = focale verticale / hauteur de l'image, lue sur `/camera/camera_info`). Une boîte qui touche le haut de l'image (panneau coupé) n'est pas utilisée pour la distance.
+2. Le robot s'arrête à l'**entrée de l'intersection** vue par le LiDAR : `/traffic/junction_ahead` (le secteur diagonal 45-65° d'un côté file loin, environ 10 cm avant l'ouverture latérale) ou, à défaut, `/traffic/at_intersection`. À J1 (venant de l'ouest), le robot s'arrête au niveau du panneau.
+3. Si aucune intersection n'apparaît, arrêt de secours après avoir parcouru la distance estimée du panneau + `marge_sans_jonction` (0,15 m), mesurée sur `/odom`.
+
+Avec un détecteur qui ne donne pas la hauteur de la boîte (hauteur nulle), on retombe sur l'ancienne règle : arrêt dès que l'aire de la boîte atteint `aire_min` (2 %).
+
+Pourquoi pas la taille de la boîte seule : elle dépend de l'éclairage, du biais de vue et du modèle de détection, et le panneau sort du champ de la caméra vers 30 cm. La géométrie du circuit (l'intersection) est la même en simulation et sur le circuit réel.
+
+**Feu : arrêt à distance.** Le feu est de l'autre côté de l'intersection, au-dessus du robot. À l'entrée de l'intersection, il serait à ~30 cm de la caméra et son haut sortirait de l'image : le robot ne verrait plus le vert. Pour le feu, le robot s'arrête donc quand il est à `distance_arret_feu` (0,50 m) du feu : la position du feu est notée sur l'odométrie (position + distance estimée) à chaque vue où la boîte n'est pas coupée, et le robot s'arrête quand l'odométrie l'amène à 0,50 m. L'entrée de l'intersection (`junction_ahead`, `at_intersection`) reste un garde-fou : le robot n'entre jamais au rouge. Le stop, lui, garde l'arrêt à l'entrée de l'intersection.
+
+Le feu est désarmé quand le robot s'engage dans l'intersection, ou quand l'attente se termine au vert : un passage au rouge pendant la traversée n'arrête pas le robot au milieu.
+
 ### Délai de grâce du stop
 
-Quand le robot repart d'un stop, le panneau est souvent encore dans l'image. Pendant `delai_grace_stop` (5 s) après la fin de l'arrêt, les stops sont ignorés.
+Quand le robot repart d'un stop, le panneau est souvent encore dans l'image. Un stop respecté reste ignoré tant qu'il est visible : un nouvel arrêt ne peut venir qu'après `oubli_stop` (1 s) sans voir de stop. En plus, pendant `delai_grace_stop` (5 s) après la fin de l'arrêt, les stops sont ignorés.
 
 ### Le feu
 
-Le topic `/traffic_light/state` fait foi pour la couleur : la vision confond facilement rouge et vert. La vision sert à savoir que le robot est **arrivé** au feu (boîte proche). Si le topic n'a rien publié depuis `timeout_feu` (2 s), il est considéré comme muet et on se rabat sur la classe vue : `feu_rouge` pour s'arrêter, `feu_vert` pour repartir. Un nœud du feu planté au rouge ne bloque donc pas le robot. L'orange est traité comme le rouge.
+Le topic `/traffic_light/state` fait foi pour la couleur : la vision confond facilement rouge et vert. La vision sert à savoir qu'un feu est là (arrêt armé) ; le point d'arrêt est l'entrée de l'intersection (voir plus haut). Si le topic n'a rien publié depuis `timeout_feu` (2 s), il est considéré comme muet et on se rabat sur la classe vue : `feu_rouge` pour s'arrêter, `feu_vert` pour repartir. Un nœud du feu planté au rouge ne bloque donc pas le robot. L'orange est traité comme le rouge.
+
+**Caméra seule** (`source_feu: vision`, mis par `simulation.launch.py detector:=onnx`) : le topic du feu est ignoré, la couleur vient uniquement du détecteur. Le robot s'arrête sur un `feu_rouge` confirmé (3 images) au point d'arrêt, et ne repart qu'après `images_confirmation_vert` (5) images consécutives de `feu_vert` : une confusion rouge/vert isolée ne le lance pas dans l'intersection. Si le feu sort de l'image pendant l'attente, le robot reste arrêté (pas de délai qui le ferait repartir). Le feu de J2 est de l'autre côté de l'intersection et le robot s'arrête à 0,50 m de lui : il reste visible, en entier, pendant l'attente.
 
 ## Branches
 
@@ -132,6 +151,9 @@ Les interdictions sont oubliées à la sortie de l'intersection et après un dem
 | `/scan` | `sensor_msgs/LaserScan` | LiDAR | mur devant le robot |
 | `/traffic/at_intersection` (*proposé*) | `std_msgs/Bool` | suivi de couloir | `true` quand le robot entre dans l'intersection, `false` quand il en sort |
 | `/traffic/openings` (*proposé*) | `std_msgs/String` | suivi de couloir (#5) | ouvertures vues, séparées par des virgules (`gauche,tout_droit`), chaîne vide si aucune |
+| `/traffic/junction_ahead` | `std_msgs/Bool` | suivi de couloir | `true` juste avant l'entrée d'une intersection : point d'arrêt du stop et du feu |
+| `/odom` | `nav_msgs/Odometry` | robot | distance parcourue (arrêt de secours sans intersection) |
+| `/camera/camera_info` | `sensor_msgs/CameraInfo` | caméra | focale, pour la distance des panneaux |
 
 ### Sorties
 
@@ -198,7 +220,7 @@ Si personne ne publie sur `/cmd_vel/u_turn` (serveur #8 pas lancé, `demi_tour:=
 
 Remappings à faire dans les launchs : `corridor_follower` `/cmd_vel` → `/cmd_vel/corridor`, serveur `/u_turn` `/cmd_vel` → `/cmd_vel/u_turn`.
 
-Paramètres dans `config/cmd_vel_mux.yaml` : `frequence` (20 Hz), `timeout_etat` (0,5 s), `timeout_source` (0,5 s), `demi_tour_simule` (`true`), `vitesse_demi_tour_simule` (1,047 rad/s).
+Paramètres dans `config/cmd_vel_mux.yaml` : `frequence` (20 Hz), `timeout_etat` (1 s), `timeout_source` (1 s), `demi_tour_simule` (`true`), `vitesse_demi_tour_simule` (1,047 rad/s).
 
 ## Paramètres
 
@@ -208,17 +230,26 @@ Tous dans `ros2/trafficbot_decision/config/decision.yaml`.
 | --- | --- | --- |
 | `image_width`, `image_height` | 320 | taille de l'image du détecteur, pour normaliser les boîtes |
 | `score_min` | 0.5 | score minimal |
-| `aire_min` | 0.02 | seuil « panneau proche » |
+| `aire_min` | 0.02 | seuil « panneau proche », seulement si le détecteur ne donne pas la hauteur des boîtes |
+| `distance_armement` | 1.0 m | stop ou feu plus proche que ça : arrêt armé |
+| `marge_sans_jonction` | 0.15 m | arrêt de secours après le panneau sans intersection |
+| `distance_arret_feu` | 0.50 m | feu : arrêt à cette distance de lui (le voir en entier pendant l'attente) |
+| `focale_y` | 1.155 | focale verticale / hauteur de l'image ; remplacée par `/camera/camera_info` |
+| `hauteur_stop`, `hauteur_feu` | 0.10 m, 0.125 m | hauteurs réelles, pour la distance |
+| `oubli_stop` | 1.0 s | stop non vu pendant ça : le prochain compte |
+| `delai_impasse` | 1.0 s | aucune branche autorisée pendant ça avant le demi-tour |
 | `images_confirmation` | 3 | images consécutives |
 | `duree_stop` | 3.0 s | arrêt au stop |
 | `delai_grace_stop` | 5.0 s | stop ignoré après être reparti |
 | `distance_mur` | 0.35 m | seuil du mur devant |
 | `timeout_feu` | 2.0 s | sans message du feu au-delà, le topic est muet et la vision prend le relais |
+| `source_feu` | `topic` | `topic` (feu connecté, vision de secours) ou `vision` (caméra seule) |
+| `images_confirmation_vert` | 5 | caméra seule : images consécutives de vert pour repartir |
 | `demi_angle_mur_deg` | 20° | cône LiDAR devant le robot |
 | `preference_branches` | `[tout_droit, droite, gauche]` | ordre de choix à l'intersection |
 | `duree_demi_tour_simule` | 3.0 s | durée simulée tant que `/u_turn` n'existe pas |
 
-`aire_min` et `distance_mur` seront à recalibrer en simulation puis sur le robot réel.
+`distance_armement`, `marge_sans_jonction` et `distance_mur` seront à vérifier sur le robot réel ; `focale_y` vient de la calibration de la caméra (`camera_info`).
 
 ## Code
 

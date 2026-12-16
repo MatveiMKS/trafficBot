@@ -25,7 +25,7 @@ x devant, y à gauche, origine au milieu de l'essieu (base_link).
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from trafficbot_lane.corridor import Params, Pid, analyse, heading_error, lateral_error
 
@@ -63,6 +63,10 @@ class UTurnParams:
     correction_max_deg: float = 25.0  # au-delà, la mesure LiDAR n'est pas crue
     scans_attente: int = 2            # scans reçus à l'arrêt avant de mesurer
     essais_alignement: int = 4
+    # Secteur de l'ajustement des murs latéraux (±, autour de ±90°). Plus étroit que
+    # celui du suivi de couloir (40°) : près du fond d'un cul-de-sac de 60 cm, les
+    # rayons à 130° touchent déjà le mur du fond et faussent l'ajustement.
+    fit_half_deg_alignement: float = 25.0
     vitesse_alignement_min: float = 0.15  # rad/s
     # --- Recentrage ---
     recentrage: bool = True
@@ -132,6 +136,8 @@ class UTurn:
         self.essais = 0
         self.correction = 0.0     # rad, corrections LiDAR cumulées
         self.recentre = False     # le recentrage a déjà eu lieu
+        # analyse des murs : paramètres du suivi de couloir, secteur d'ajustement réduit
+        self.analyse_p = replace(self.p.corridor, fit_half_deg=self.p.fit_half_deg_alignement)
         self.pid = Pid(self.p.corridor.kp, self.p.corridor.ki, self.p.corridor.kd,
                        self.p.corridor.max_angular)
         self.jeu_min = math.inf   # plus petit jeu mesuré pendant la rotation (m)
@@ -230,7 +236,7 @@ class UTurn:
     # ------------------------------------------------------------------
     def _debut(self, pose, scan):
         if scan is not None and self.p.pivot_centre:
-            an = analyse(scan, self.p.corridor)
+            an = analyse(scan, self.analyse_p)
             lat = lateral_error(an, self.p.corridor) if an.a_left is not None \
                 and an.a_right is not None else None
             if lat is not None:
@@ -297,7 +303,7 @@ class UTurn:
         if self.scans_arret < self.p.scans_attente:
             return 0.0, 0.0
 
-        an = analyse(scan, self.p.corridor)
+        an = analyse(scan, self.analyse_p)
         cap = heading_error(an)
         if cap is None:
             self._terminer(FINI, self._bilan('pas de mur latéral, odométrie seule'))
@@ -342,11 +348,13 @@ class UTurn:
             return 0.0, 0.0
         if not nouveau:
             return self.cmd_recentrage    # commande gardée jusqu'au scan suivant
-        an = analyse(scan, self.p.corridor)
-        if an.a_left is None or an.a_right is None:
+        an = analyse(scan, self.analyse_p)
+        # un seul mur fiable (l'autre rejoint le mur du fond dans le secteur) : on
+        # longe celui-là, l'autre est remplacé par un mur virtuel à corridor_width
+        lat = lateral_error(an, self.p.corridor)
+        if lat is None:
             self._entrer_alignement(pose)
             return 0.0, 0.0
-        lat = lateral_error(an, self.p.corridor)
         if abs(lat) / 2.0 <= self.p.tolerance_centrage / 2.0:
             self._entrer_alignement(pose)
             return 0.0, 0.0

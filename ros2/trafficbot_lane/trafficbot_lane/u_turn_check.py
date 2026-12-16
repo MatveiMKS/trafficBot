@@ -13,6 +13,7 @@ Affiche OK ou ÉCHEC et sort avec le code 0 ou 1 (utilisable dans un script).
 import math
 import sys
 import time
+from dataclasses import replace
 
 import rclpy
 from nav_msgs.msg import Odometry
@@ -22,7 +23,8 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 
 from trafficbot_interfaces.action import UTurn
-from trafficbot_lane.corridor import analyse, heading_error
+from trafficbot_lane.corridor import Params, analyse, heading_error
+from trafficbot_lane.u_turn import UTurnParams
 from trafficbot_lane.u_turn_server import cap
 
 
@@ -109,7 +111,9 @@ class UTurnCheck(Node):
                  f"(écart {ecart:.1f}°) {'OK' if ok_angle else 'ÉCHEC'}")
         ok &= ok_angle
         if self.scan is not None and self.t_scan > t_fin:
-            an = analyse(self.scan)
+            # même secteur que l'alignement du serveur : le mur du fond reste hors champ
+            p = replace(Params(), fit_half_deg=UTurnParams().fit_half_deg_alignement)
+            an = analyse(self.scan, p)
             c = heading_error(an)
             if c is None:
                 log.info('alignement : pas de mur latéral vu, non vérifié')

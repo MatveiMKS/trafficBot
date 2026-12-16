@@ -3,22 +3,23 @@
 
 Usage : python3 scripts/gen_couloir.py   (depuis trafficbot_gazebo/, sans dépendance)
 
-Vue de dessus (mètres) : couloir de 30 cm le long de l'axe x, murs de 25 cm comme
-dans le circuit (mêmes fonctions que gen_circuit.py), fermé aux deux bouts.
+Vue de dessus (mètres) : couloir de la largeur de la route du circuit (60 cm) le long
+de l'axe x, murs de 25 cm comme dans le circuit (mêmes fonctions que gen_circuit.py),
+fermé aux deux bouts.
 
-   y=+0.15  ┌───────────────────────────────┐
-            │                         ●──>  │   ● départ conseillé : (1.0, 0), cap +x,
-   y=-0.15  └───────────────────────────────┘     essieu à 20 cm du mur du fond
-           x=0                              x=1.2
+   y=+0.30  ┌───────────────────────────────┐
+            │                         ●──>  │   ● départ conseillé : (2.2, 0), cap +x,
+   y=-0.30  └───────────────────────────────┘     essieu à 20 cm du mur du fond
+           x=0                              x=2.4
 """
 
 import os
 
-from gen_circuit import (H, WALL_COLOR, WALL_HEIGHT, WALL_THICKNESS, junction_walls,
+from gen_circuit import (H, K, WALL_COLOR, WALL_HEIGHT, WALL_THICKNESS, junction_walls,
                          straight_edges, straight_walls)
 
-LONGUEUR = 1.2
-SPAWN = (1.0, 0.0, 0.0)          # x, y, yaw
+LONGUEUR = 1.2 * K
+SPAWN = (round(LONGUEUR - 0.2, 3), 0.0, 0.0)          # x, y, yaw
 
 
 def build_world():
@@ -52,7 +53,7 @@ def build_world():
     </scene>
     <gui fullscreen="0">
       <camera name="user_camera">
-        <pose>{cx:.2f} 0 2.0 0 1.5707 0</pose>
+        <pose>{cx:.2f} 0 3.0 0 1.5707 0</pose>
       </camera>
     </gui>
     <light type="directional" name="sun">
@@ -69,7 +70,7 @@ def build_world():
           <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
         </collision>
         <visual name="floor">
-          <geometry><plane><normal>0 0 1</normal><size>4 2</size></plane></geometry>
+          <geometry><plane><normal>0 0 1</normal><size>{LONGUEUR + 1:.1f} 2</size></plane></geometry>
           <material>
             <ambient>0.12 0.12 0.12 1</ambient>
             <diffuse>0.12 0.12 0.12 1</diffuse>
