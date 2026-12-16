@@ -82,6 +82,43 @@ def test_robot_au_feu_ou_au_stop_ne_reserve_pas():
     assert f.reservations == {'J2': 'robot2'}
 
 
+def test_arret_au_stop_libere_une_reservation_deja_prise():
+    # Gazebo, J1 : robot1 réservait à 90 cm, avant de marquer le stop à 42 cm, et
+    # faisait attendre robot2 sur la route prioritaire pendant tout son arrêt.
+    f = flotte()
+    f.calculer({'robot1': pj(0.85, 0.0, OUEST), 'robot2': pj(0.0, -1.5, NORD)})
+    assert f.reservations == {'J2': 'robot1'}
+    poses = {'robot1': pj(0.42, 0.0, OUEST), 'robot2': pj(0.0, -0.85, NORD)}
+    c = f.calculer(poses, {'robot1': 'ARRET_STOP', 'robot2': CEDER_PASSAGE})
+    assert f.reservations == {'J2': 'robot2'}
+    assert c['robot1'].ceder and not c['robot2'].ceder
+    # stop fini, robot2 engagé : robot1 cède encore
+    c = f.calculer({**poses, 'robot2': pj(0.0, -0.2, NORD)}, {'robot1': SUIVRE})
+    assert c['robot1'].ceder and f.reservations == {'J2': 'robot2'}
+
+
+def test_en_file_au_stop_seul_le_premier_reserve():
+    # Gazebo, J1 : pendant le stop de robot2, robot1 arrivait derrière et réservait ;
+    # robot2 cédait à robot1, qui attendait derrière lui : bloqués.
+    f = flotte()
+    poses = {'robot1': pj(0.88, 0.0, OUEST), 'robot2': pj(0.42, 0.0, OUEST)}
+    f.calculer(poses, {'robot1': DISTANCE_SECURITE, 'robot2': ARRET_STOP})
+    assert f.reservations == {}
+    c = f.calculer(poses, {'robot1': DISTANCE_SECURITE, 'robot2': SUIVRE})
+    assert f.reservations == {'J2': 'robot2'} and not c['robot2'].ceder
+    # robot2 sorti par l'ouest : au tour de robot1
+    c = f.calculer({**poses, 'robot2': pj(-0.5, 0.0, OUEST)})
+    assert f.reservations == {'J2': 'robot1'} and not c['robot1'].ceder
+
+
+def test_arret_dans_l_intersection_garde_la_reservation():
+    f = flotte()
+    f.calculer({'robot1': pj(0.6, 0.0, OUEST)})
+    poses = {'robot1': pj(0.2, 0.0, OUEST), 'robot2': pj(0.0, -0.8, NORD)}
+    c = f.calculer(poses, {'robot1': 'ARRET_STOP'})
+    assert f.reservations == {'J2': 'robot1'} and c['robot2'].ceder
+
+
 def test_arrivee_simultanee_le_plus_proche_passe():
     f = flotte()
     c = f.calculer({'robot1': pj(0.85, 0.0, OUEST), 'robot2': pj(0.0, -0.7, NORD)})

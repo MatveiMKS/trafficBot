@@ -21,11 +21,14 @@ Règles de priorité aux intersections :
    `rayon_approche`).
 2. Un robot arrêté au stop ou au feu (ARRET_STOP, ATTENTE_FEU) ne réserve pas :
    le stop impose de céder le passage, celui qui arrive sur la route prioritaire
-   passe donc d'abord. Il réserve une fois reparti.
+   passe donc d'abord. S'il avait déjà réservé en approchant, il libère (sauf s'il
+   est déjà dans l'intersection). Il réserve une fois reparti.
 3. Si plusieurs robots arrivent au même tick sur une intersection libre, le plus
    proche du centre passe d'abord (puis l'ordre de la liste des robots).
 4. On ne demande jamais de céder à un robot déjà dans l'intersection (à moins de
    `rayon_interieur`) : s'arrêter au milieu bloquerait l'autre.
+5. Dans une file, seul le robot de tête réserve : celui qui suit ne peut pas passer
+   avant lui, ils s'attendraient l'un l'autre.
 
 Face à face : celui qui a la priorité la plus basse (plus loin dans la liste des
 robots) fait demi-tour ; l'autre attend derrière (DISTANCE_SECURITE).
@@ -57,6 +60,7 @@ class ParametresFlotte:
     cos_vers_centre: float = 0.3        # cap « vers le centre » : cos(angle) > 0.3
     portee_face_a_face: float = 0.8     # m
     cos_face_a_face: float = -0.7       # caps opposés à ±45° près
+    cos_meme_sens: float = 0.7          # caps à ±45° près : l'un suit l'autre
     carrefours: dict = field(default_factory=dict)   # nom -> (x, y)
 
 
@@ -109,6 +113,16 @@ class Flotte:
     def dans_intersection(self, pose, centre):
         return math.hypot(pose.x - centre[0], pose.y - centre[1]) <= self.p.rayon_interieur
 
+    def derriere(self, r, poses, centre):
+        """Vrai si r suit un robot qui va passer la même intersection avant lui."""
+        a = poses[r]
+        d = math.hypot(a.x - centre[0], a.y - centre[1])
+        return any(
+            b != r and self.devant(a, pb) and self.en_approche(pb, centre)
+            and math.cos(a.cap - pb.cap) > self.p.cos_meme_sens
+            and math.hypot(pb.x - centre[0], pb.y - centre[1]) < d
+            for b, pb in poses.items())
+
     # ------------------------------------------------------------------
     def calculer(self, poses, etats=None):
         """poses : {robot: Pose} ; etats : {robot: action du BT}. -> {robot: Consignes}."""
@@ -136,9 +150,16 @@ class Flotte:
             if titulaire is not None and (titulaire not in poses
                                           or not self.en_approche(poses[titulaire], centre)):
                 titulaire = None   # sorti de l'intersection (ou disparu) : libérée
+            elif (titulaire is not None
+                  and not self.dans_intersection(poses[titulaire], centre)
+                  and (etats.get(titulaire) in ETATS_SANS_RESERVATION
+                       or self.derriere(titulaire, poses, centre))):
+                titulaire = None   # arrêté au stop ou au feu avant d'entrer : il cède
             candidats = [r for r in presents
                          if self.en_approche(poses[r], centre)
-                         and etats.get(r) not in ETATS_SANS_RESERVATION]
+                         and etats.get(r) not in ETATS_SANS_RESERVATION
+                         and (self.dans_intersection(poses[r], centre)
+                              or not self.derriere(r, poses, centre))]
             if titulaire is None and candidats:
                 titulaire = min(candidats, key=lambda r: (
                     math.hypot(poses[r].x - centre[0], poses[r].y - centre[1]),

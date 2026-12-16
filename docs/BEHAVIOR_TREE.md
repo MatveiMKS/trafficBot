@@ -248,7 +248,7 @@ Gazebo et l'action de son arbre, et publie pour chacun :
 Règles :
 
 - **Distance de sécurité** : arrêt derrière l'autre robot, avec hystérésis pour ne pas avancer et freiner à chaque tick. Un robot devant explique aussi le « mur » vu au LiDAR : ce n'est pas un cul-de-sac, on ne fait pas demi-tour.
-- **Intersections** : comme un feu virtuel, un robot à la fois. Un robot réserve l'intersection en s'en approchant (à moins de 90 cm du centre, cap vers le centre) et la libère en sortant. Un robot arrêté au stop ou au feu ne réserve pas : le stop cède le passage à celui qui arrive par la route prioritaire. Arrivée simultanée : le plus proche du centre passe. On ne fait jamais céder un robot déjà dans l'intersection.
+- **Intersections** : comme un feu virtuel, un robot à la fois. Un robot réserve l'intersection en s'en approchant (à moins de 90 cm du centre, cap vers le centre) et la libère en sortant. Un robot arrêté au stop ou au feu ne réserve pas, et libère l'intersection s'il l'avait réservée en approchant : le stop cède le passage à celui qui arrive par la route prioritaire. Arrivée simultanée : le plus proche du centre passe. Dans une file, seul le robot de tête réserve. On ne fait jamais céder un robot déjà dans l'intersection.
 - **Face à face** : le couloir fait 30 cm, deux robots ne peuvent pas s'y croiser. Le moins prioritaire (`robot2`) fait demi-tour, l'autre attend derrière.
 
 Les centres des intersections sont dans `config/flotte.yaml` (repris de `JUNCTIONS`
