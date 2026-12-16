@@ -3,7 +3,7 @@
 
     ros2 launch trafficbot_gazebo circuit.launch.py
     ros2 launch trafficbot_gazebo circuit.launch.py gui:=false      # sans fenêtre
-    ros2 launch trafficbot_gazebo circuit.launch.py x:=2.5 y:=0.6 yaw:=1.57
+    ros2 launch trafficbot_gazebo circuit.launch.py x:=5.0 y:=1.2 yaw:=1.57
 
 Topics ROS2 publiés : /camera/image_raw, /camera/camera_info, /scan, /odom,
 /imu, /tf, /joint_states, /clock, /traffic_light/state (rouge | vert),
@@ -138,7 +138,7 @@ def generate_launch_description():
                                           'sur certaines cartes graphiques)'),
         DeclareLaunchArgument('caster_friction', default_value='0.01',
                               description="Frottement du patin arrière en simulation ('' : URDF du prof tel quel)"),
-        DeclareLaunchArgument('x', default_value='1.0'),
+        DeclareLaunchArgument('x', default_value='2.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('yaw', default_value='0.0'),
         SetEnvironmentVariable('TURTLEBOT3_MODEL', 'burger'),

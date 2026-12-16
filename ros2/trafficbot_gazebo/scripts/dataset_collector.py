@@ -78,7 +78,7 @@ class DatasetCollector(Node):
         # d'approche (à 22 cm du centre de la route) est sorti du champ de la caméra
         p('dist_min', 0.45)
         p('dist_max', 1.4)
-        p('lateral_jitter', 0.06)       # m, de part et d'autre de l'axe de la route
+        p('lateral_jitter', 0.12)       # m, de part et d'autre de l'axe (route de 60 cm)
         p('yaw_jitter_deg', 15.0)
         p('light_every', 5)             # nouvel éclairage toutes les N images (0 : jamais)
         p('sun_min', 0.35)

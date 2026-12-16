@@ -3,7 +3,7 @@
 
     ros2 launch trafficbot_decision simulation.launch.py
     ros2 launch trafficbot_decision simulation.launch.py detector:=onnx precision:=int8
-    ros2 launch trafficbot_decision simulation.launch.py gui:=false x:=2.5 y:=0.6 yaw:=1.57
+    ros2 launch trafficbot_decision simulation.launch.py gui:=false x:=5.0 y:=1.2 yaw:=1.57
     ros2 launch trafficbot_decision simulation.launch.py suivi_couloir:=false
 
 Le suivi de couloir (`trafficbot_lane`, #5) publie sur /cmd_vel/corridor (remappé) ;
@@ -113,7 +113,7 @@ def generate_launch_description():
                               description='Feu simulé qui change de couleur'),
         DeclareLaunchArgument('suivi_couloir', default_value='true',
                               description='Lancer corridor_follower (#5) s\'il est compilé'),
-        DeclareLaunchArgument('x', default_value='1.0'),
+        DeclareLaunchArgument('x', default_value='2.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('yaw', default_value='0.0'),
         # en premier : une valeur de detector invalide arrête tout avant le lancement
