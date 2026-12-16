@@ -48,4 +48,5 @@ corridor_follower:
     debounce: 2               # scans identiques avant qu'une ouverture change
     settle_scans: 3           # scans sans changement avant de publier at_intersection / openings
     exit_scans: 4             # scans sans ouverture avant de sortir de l'intersection après une rotation
+    exit_distance: 0.30       # m, ... et distance minimale parcourue depuis la rotation
     enabled: true             # false : publie les ouvertures sans commander le robot
