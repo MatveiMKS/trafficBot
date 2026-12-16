@@ -2,7 +2,8 @@
 
 Entrées : /scan (sensor_msgs/LaserScan), /traffic/branch_choice (std_msgs/String :
 gauche | tout_droit | droite, publié par la décision à l'entrée d'une intersection),
-/odom (cap, pour mesurer la rotation vers une branche).
+/odom (cap, pour mesurer la rotation vers une branche ; position, pour savoir quand
+l'intersection est quittée).
 Sorties :
   /cmd_vel                  geometry_msgs/Twist : PID sur l'écart aux murs
   /traffic/at_intersection  std_msgs/Bool, à chaque scan : vrai quand une ouverture
@@ -27,8 +28,8 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 
-from trafficbot_lane.corridor import (Analysis, Debounce, IntersectionSettle, Params, Pid,
-                                      TurnState, analyse, command)
+from trafficbot_lane.corridor import (Analysis, Debounce, ExitLatch, IntersectionSettle,
+                                      Params, Pid, TurnState, analyse, command)
 
 PARAMS = Params()
 
@@ -45,8 +46,8 @@ class CorridorFollower(Node):
         self.pid = Pid(self.p.kp, self.p.ki, self.p.kd, self.p.max_angular)
         self.turn = TurnState()
         self.was_at_inter = False
-        self.latched = False
-        self.free_scans = 0
+        self.exit = ExitLatch(self.p.exit_scans, self.p.exit_distance)
+        self.position = None
         self.settle = IntersectionSettle(self.p.settle_scans)
         n = self.get_parameter('debounce').value
         self.left = Debounce(n)
@@ -75,6 +76,8 @@ class CorridorFollower(Node):
         self.get_logger().info(f'branche demandée : "{self.turn.choice}"')
 
     def on_odom(self, msg):
+        p = msg.pose.pose.position
+        self.position = (p.x, p.y)
         q = msg.pose.pose.orientation
         self.turn.yaw = math.degrees(math.atan2(2.0 * (q.w * q.z + q.x * q.y),
                                                 1.0 - 2.0 * (q.y * q.y + q.z * q.z)))
@@ -97,20 +100,13 @@ class CorridorFollower(Node):
         # Publié seulement quand les ouvertures sont stables : en entrant dans un T,
         # la seconde ouverture apparaît environ 0,5 s après la première.
         at_inter, openings = self.settle.update(an.at_intersection, ','.join(an.openings))
-        # Pendant et après la rotation vers une branche, les ouvertures changent (le
-        # robot tourne au milieu du carrefour) : at_intersection reste vrai jusqu'à la
-        # vraie sortie de l'intersection (au moins exit_scans scans sans ouverture),
-        # sinon la décision verrait une nouvelle intersection et republierait le
-        # choix : le robot pivoterait une seconde fois.
-        if self.turn.turning:
-            self.latched, self.free_scans = True, 0
-        if self.latched:
-            self.free_scans = 0 if an.at_intersection else self.free_scans + 1
-            if self.free_scans >= self.p.exit_scans:
-                self.latched = False
-                self.settle.published = None          # republier les ouvertures actuelles
-            else:
-                at_inter, openings = True, None
+        # Pendant et après la rotation vers une branche, at_intersection reste vrai
+        # jusqu'à la vraie sortie (ExitLatch) et openings ne change plus.
+        was_latched = self.exit.latched
+        if self.exit.update(self.turn.turning, an.at_intersection, an.dead_end, self.position):
+            at_inter, openings = True, None
+        elif was_latched:
+            self.settle.published = None              # republier les ouvertures actuelles
         self.pub_inter.publish(Bool(data=at_inter))
         self.pub_junction.publish(Bool(data=an.junction_ahead))
         if self.was_at_inter and not at_inter:

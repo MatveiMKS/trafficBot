@@ -12,8 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from trafficbot_lane.corridor import (DROITE, GAUCHE, TOUT_DROIT, Debounce, IntersectionSettle,
-                                      Params, Pid, TurnState, analyse, command, fit_wall,
+from trafficbot_lane.corridor import (DROITE, GAUCHE, TOUT_DROIT, Debounce, ExitLatch,
+                                      IntersectionSettle, Params, Pid, TurnState, analyse, command, fit_wall,
                                       heading_error, lateral_error, mask_inf_blocks)
 
 H = 0.30      # demi-largeur du couloir (faces intérieures des murs)
@@ -430,3 +430,32 @@ def test_la_rotation_continue_malgre_la_branche_vue_en_diagonale():
     assert v == 0 and w != 0 and st.turning
     v, w = command(analyse(raycast(straight())), pid(), 0.2, Params(), st)
     assert not st.turning and v > 0
+
+
+# ------------------------------------------------------------------ sortie après rotation
+def test_sortie_pas_avant_la_distance_apres_la_rotation():
+    # Gazebo, J1 par le pied, à gauche : en se recentrant, plus d'ouverture pendant
+    # plusieurs scans à 14 cm de la rotation, puis l'ouverture revient
+    ex = ExitLatch(4, 0.30)
+    assert ex.update(True, True, False, (0.0, 0.0))
+    assert all(ex.update(False, False, False, (0.14, 0.0)) for _ in range(8))
+    assert ex.update(False, True, False, (0.20, 0.0))
+    assert all(ex.update(False, False, False, (0.32, 0.0)) for _ in range(3))
+    assert not ex.update(False, False, False, (0.33, 0.0))
+
+
+def test_sortie_sans_odometrie_sur_les_scans_seuls():
+    ex = ExitLatch(2, 0.30)
+    ex.update(True, True, False, None)
+    assert ex.update(False, False, False, None)
+    assert not ex.update(False, False, False, None)
+
+
+def test_sortie_immediate_en_cul_de_sac():
+    ex = ExitLatch(4, 0.30)
+    ex.update(True, True, False, (0.0, 0.0))
+    assert not ex.update(False, False, True, (0.05, 0.0))
+
+
+def test_sans_rotation_rien_n_est_retenu():
+    assert not ExitLatch(4, 0.30).update(False, True, False, (0.0, 0.0))

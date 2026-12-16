@@ -120,6 +120,10 @@ class Params:
     # Après une rotation vers une branche : at_intersection reste vrai jusqu'à cette
     # durée (en scans) sans ouverture latérale ; les battements du carrefour sont ignorés.
     exit_scans: int = 4
+    # ... et pas avant d'avoir parcouru cette distance depuis la rotation : en se
+    # recentrant, le robot perd l'ouverture de vue quelques scans alors qu'il est
+    # encore dans l'intersection (demi-largeur de la route)
+    exit_distance: float = 0.30       # m
 
 
 @dataclass
@@ -505,6 +509,34 @@ class IntersectionSettle:
         if not forming and openings != self.published:
             self.published = out = openings
         return self.at_published, out
+
+
+class ExitLatch:
+    """Garde at_intersection vrai de la rotation jusqu'à la vraie sortie.
+
+    Au milieu du carrefour les ouvertures battent : la décision verrait une nouvelle
+    intersection, republierait le choix et le robot pivoterait une seconde fois. La
+    sortie demande exit_scans scans sans ouverture ET exit_distance parcourus depuis
+    la rotation (sans odométrie : les scans seuls). Un cul-de-sac libère tout de suite.
+    """
+
+    def __init__(self, scans, distance):
+        self.scans, self.distance = scans, distance
+        self.latched = False
+        self.free = 0             # scans consécutifs sans ouverture
+        self.origin = None        # (x, y) de la rotation
+
+    def update(self, turning, opened, dead_end, position):
+        """-> True tant que at_intersection doit rester vrai."""
+        if turning:
+            self.latched, self.free, self.origin = True, 0, position
+        elif self.latched:
+            self.free = 0 if opened else self.free + 1
+            far = (self.origin is None or position is None
+                   or math.dist(position, self.origin) >= self.distance)
+            if dead_end or (far and self.free >= self.scans):
+                self.latched = False
+        return self.latched
 
 
 class Debounce:
