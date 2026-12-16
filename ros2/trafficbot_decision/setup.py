@@ -27,6 +27,7 @@ setup(
             'decision_node = trafficbot_decision.decision_node:main',
             'fake_detections = trafficbot_decision.fake_detections:main',
             'cmd_vel_mux = trafficbot_decision.cmd_vel_mux:main',
+            'flotte_node = trafficbot_decision.flotte_node:main',
         ],
     },
 )

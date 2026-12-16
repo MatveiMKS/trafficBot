@@ -40,11 +40,11 @@ class FakeDetections(Node):
         self.declare_parameter('image_height', 320)
         self.declare_parameter('publier_scan', True)   # mettre à false avec Gazebo
 
-        self.pub_det = self.create_publisher(Detection2DArray, '/traffic/detections', 10)
+        self.pub_det = self.create_publisher(Detection2DArray, 'traffic/detections', 10)
         self.pub_feu = self.create_publisher(String, '/traffic_light/state', 10)
-        self.pub_inter = self.create_publisher(Bool, '/traffic/at_intersection', 10)
-        self.pub_scan = self.create_publisher(LaserScan, '/scan', 10)
-        self.pub_ouv = self.create_publisher(String, '/traffic/openings', 10)
+        self.pub_inter = self.create_publisher(Bool, 'traffic/at_intersection', 10)
+        self.pub_scan = self.create_publisher(LaserScan, 'scan', 10)
+        self.pub_ouv = self.create_publisher(String, 'traffic/openings', 10)
 
         self.verrou = threading.Lock()
         self.actives = []          # (classe, cx, cote_px, t_fin)

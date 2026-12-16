@@ -26,3 +26,7 @@ decision:
     demi_angle_mur_deg: 20.0    # cône devant le robot pour chercher le mur
     preference_branches: ['tout_droit', 'droite', 'gauche']
     duree_demi_tour_simule: 3.0 # s, tant que le serveur /u_turn (#8) n'existe pas
+    # Plusieurs robots (topics flotte/*, nœud flotte) ; sans effet avec un seul robot
+    distance_securite: 0.45     # m entre centres : arrêt derrière l'autre robot
+    distance_reprise: 0.60      # m : on repart (hystérésis)
+    timeout_flotte: 1.0         # s sans message flotte/* : info oubliée

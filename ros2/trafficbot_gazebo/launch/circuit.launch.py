@@ -5,6 +5,10 @@
     ros2 launch trafficbot_gazebo circuit.launch.py gui:=false      # sans fenêtre
     ros2 launch trafficbot_gazebo circuit.launch.py x:=5.0 y:=1.2 yaw:=1.57
     ros2 launch trafficbot_gazebo circuit.launch.py world:=couloir_ferme   # autre monde de worlds/
+    ros2 launch trafficbot_gazebo circuit.launch.py robot:=false   # monde seul (plusieurs robots)
+
+Le robot est ajouté par robot.launch.py (inclus ici sans namespace) ; pour deux
+robots, voir trafficbot_decision/simulation_deux_robots.launch.py.
 
 Topics ROS2 publiés : /camera/image_raw, /camera/camera_info, /scan, /odom,
 /imu, /tf, /joint_states, /clock, /traffic_light/state (rouge | vert),
@@ -13,6 +17,9 @@ Commande : /cmd_vel. Feu fixe au rouge : traffic_light_sim:=false.
 """
 
 import os
+import tempfile
+
+import yaml
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -24,54 +31,31 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 
+# Entrées de params/bridge.yaml qui concernent le monde et pas un robot
+TOPICS_MONDE = ('clock', 'gazebo/pose_info')
 
-def robot_nodes(context):
-    model = LaunchConfiguration('model').perform(context)
-    urdf_path = os.path.join(
-        get_package_share_directory('turtlebot3_descriptions'), 'urdf', model + '.urdf')
-    with open(urdf_path, 'r') as f:
-        robot_desc = f.read()
 
-    # L'URDF du prof ne définit aucun frottement : Gazebo applique mu = 1 partout, y
-    # compris au patin arrière fixe (caster_back_link), qui frotte alors comme une roue
-    # bloquée et empêche le robot de tourner d'un côté quand il avance. Pour la
-    # simulation seulement, on donne au patin un frottement faible (comme le modèle
-    # TurtleBot3 de ROBOTIS). caster_friction:='' garde l'URDF tel quel.
-    caster_mu = LaunchConfiguration('caster_friction').perform(context).strip()
-    spawn_desc = robot_desc
-    if caster_mu:
-        patch = (f'  <gazebo reference="caster_back_link">\n'
-                 f'    <mu1>{float(caster_mu)}</mu1>\n    <mu2>{float(caster_mu)}</mu2>\n'
-                 f'  </gazebo>\n</robot>')
-        spawn_desc = robot_desc[:robot_desc.rindex('</robot>')] + patch
-
-    rsp = Node(
-        package='robot_state_publisher',
-        executable='robot_state_publisher',
+def bridge_monde(context):
+    """Pont des topics du monde (horloge, poses Gazebo) ; ceux du robot : robot.launch.py."""
+    pkg = get_package_share_directory('trafficbot_gazebo')
+    with open(os.path.join(pkg, 'params', 'bridge.yaml')) as f:
+        entries = [e for e in yaml.safe_load(f) if e['ros_topic_name'] in TOPICS_MONDE]
+    fd, path = tempfile.mkstemp(prefix='bridge_monde_', suffix='.yaml')
+    with os.fdopen(fd, 'w') as f:
+        yaml.safe_dump(entries, f)
+    return [Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        name='bridge_monde',
         output='screen',
-        parameters=[{'use_sim_time': True, 'robot_description': robot_desc}],
-    )
-    spawn = Node(
-        package='ros_gz_sim',
-        executable='create',
-        output='screen',
-        arguments=[
-            '-name', model,
-            '-string', spawn_desc,
-            '-x', LaunchConfiguration('x').perform(context),
-            '-y', LaunchConfiguration('y').perform(context),
-            '-z', '0.01',
-            '-Y', LaunchConfiguration('yaw').perform(context),
-        ],
-    )
-    return [rsp, spawn]
+        parameters=[{'config_file': path, 'use_sim_time': True}],
+    )]
 
 
 def generate_launch_description():
     pkg = get_package_share_directory('trafficbot_gazebo')
     ros_gz_sim = get_package_share_directory('ros_gz_sim')
     world = PathJoinSubstitution([pkg, 'worlds', [LaunchConfiguration('world'), '.sdf']])
-    bridge_params = os.path.join(pkg, 'params', 'bridge.yaml')
 
     # Les URDF du prof référencent package://turtlebot3_descriptions/meshes/... :
     # Gazebo les cherche dans le resource path (modèles de turtlebot3_gazebo, comme
@@ -110,18 +94,13 @@ def generate_launch_description():
                      'use_sim_time': True}],
         condition=IfCondition(LaunchConfiguration('traffic_light_sim')),
     )
-    ground_truth = Node(
-        package='trafficbot_gazebo',
-        executable='ground_truth_detector.py',
-        output='screen',
-        parameters=[{'use_sim_time': True}],
-        condition=IfCondition(LaunchConfiguration('ground_truth')),
-    )
-    bridge = Node(
-        package='ros_gz_bridge',
-        executable='parameter_bridge',
-        output='screen',
-        parameters=[{'config_file': bridge_params, 'use_sim_time': True}],
+    robot = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(pkg, 'launch', 'robot.launch.py')),
+        launch_arguments={
+            name: LaunchConfiguration(name)
+            for name in ('model', 'ground_truth', 'caster_friction', 'x', 'y', 'yaw')
+        }.items(),
+        condition=IfCondition(LaunchConfiguration('robot')),
     )
 
     return LaunchDescription([
@@ -141,6 +120,9 @@ def generate_launch_description():
                                           'sur certaines cartes graphiques)'),
         DeclareLaunchArgument('caster_friction', default_value='0.01',
                               description="Frottement du patin arrière en simulation ('' : URDF du prof tel quel)"),
+        DeclareLaunchArgument('robot', default_value='true',
+                              description='Faire apparaître le robot (false : monde seul, '
+                                          'les robots sont ajoutés par robot.launch.py)'),
         DeclareLaunchArgument('x', default_value='2.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('yaw', default_value='0.0'),
@@ -148,8 +130,7 @@ def generate_launch_description():
         *env,
         gz_server,
         gz_client,
-        bridge,
+        OpaqueFunction(function=bridge_monde),
         traffic_light,
-        ground_truth,
-        OpaqueFunction(function=robot_nodes),
+        robot,
     ])

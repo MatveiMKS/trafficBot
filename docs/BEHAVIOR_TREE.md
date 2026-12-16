@@ -35,11 +35,15 @@ Le circuit est délimité par des murs latéraux (cartons en réel) à hauteur d
 flowchart TD
     root{{"? Décision<br>(Selector sans mémoire)"}}
     root --> s1["→ Cul-de-sac"]
+    root --> s7["→ Robot trop proche"]
     root --> s2["→ Feu bloquant"]
     root --> s3["→ Stop à respecter"]
+    root --> s8["→ Intersection occupée"]
     root --> s4["→ Intersection"]
     root --> a5(["Suivre"])
-    s1 --> c1(["Cul-de-sac ?"]) & a1(["DemiTour"])
+    s1 --> c1(["Cul-de-sac ou face à face ?"]) & a1(["DemiTour"])
+    s7 --> c7(["Robot trop proche ?"]) & a7(["GarderDistance"])
+    s8 --> c8(["Intersection occupée ?"]) & a8(["CederPassage"])
     s2 --> c2(["Feu bloquant ?"]) & a2(["AttendreVert"])
     s3 --> c3(["Stop à respecter ?"]) & a3(["Arrêt 3 s"])
     s4 --> c4(["À l'intersection ?"]) & sel{{"? Branche ou impasse"}}
@@ -51,7 +55,7 @@ flowchart TD
 
 Conséquences :
 
-- **Les priorités sont l'ordre des enfants** : cul-de-sac > feu > stop > intersection > suivre.
+- **Les priorités sont l'ordre des enfants** : cul-de-sac > robot trop proche > feu > stop > intersection occupée > intersection > suivre. Les branches « robot trop proche » et « intersection occupée » ne servent qu'à plusieurs robots (voir [Plusieurs robots](#plusieurs-robots)) : avec un seul robot, leurs topics sont muets et elles ne se déclenchent jamais.
 - **La préemption est automatique** : si une branche plus prioritaire devient vraie, l'action en cours est interrompue (py_trees appelle son `terminate`). Un mur qui apparaît pendant l'attente au feu, ou un stop au milieu d'une intersection, n'ont pas besoin d'une transition dédiée.
 - **Une action commencée va au bout** : chaque condition vaut « la situation est vraie, *ou* l'action que je protège est déjà en cours ». L'arrêt au stop dure 3 s même si le panneau sort de l'image, le demi-tour continue même si le mur sort du cône LiDAR.
 
@@ -190,6 +194,7 @@ Le nœud `cmd_vel_mux` (`trafficbot_decision`) est le **seul** publieur de `/cmd
 | `SUIVRE` | celle de `/cmd_vel/corridor` (suivi de couloir, #5) |
 | `CHOIX_BRANCHE` | celle de `/cmd_vel/corridor` (le suivi longe la branche choisie, #10) |
 | `ARRET_STOP`, `ATTENTE_FEU` | vitesse nulle |
+| `DISTANCE_SECURITE`, `CEDER_PASSAGE` | vitesse nulle (autre robot devant, intersection occupée) |
 | `DEMI_TOUR` | celle de `/cmd_vel/u_turn` (serveur `/u_turn`, #8) |
 | autre | vitesse nulle (état inconnu) |
 
@@ -221,6 +226,34 @@ Si personne ne publie sur `/cmd_vel/u_turn` (serveur #8 pas lancé, `demi_tour:=
 Remappings à faire dans les launchs : `corridor_follower` `/cmd_vel` → `/cmd_vel/corridor`, serveur `/u_turn` `/cmd_vel` → `/cmd_vel/u_turn`.
 
 Paramètres dans `config/cmd_vel_mux.yaml` : `frequence` (20 Hz), `timeout_etat` (1 s), `timeout_source` (1 s), `demi_tour_simule` (`true`), `vitesse_demi_tour_simule` (1,047 rad/s).
+
+## Plusieurs robots
+
+`ros2 launch trafficbot_decision simulation_deux_robots.launch.py` lance deux robots
+dans Gazebo, chacun dans son namespace (`/robot1`, `/robot2`) avec toute sa chaîne :
+détecteur vérité terrain, behavior tree, mux, suivi de couloir, serveur `/u_turn`.
+Tous les topics des nœuds sont relatifs (`scan`, `cmd_vel`, `decision/state`...),
+sauf le feu (`/traffic_light/state`) et les poses Gazebo (`/gazebo/pose_info`), qui
+sont partagés. Sans namespace, les noms ne changent pas.
+
+Le nœud `flotte` (`flotte.py`, logique sans ROS) lit la pose de chaque robot dans
+Gazebo et l'action de son arbre, et publie pour chacun :
+
+| Topic | Type | Sens | Branche de l'arbre |
+| --- | --- | --- | --- |
+| `flotte/robot_devant` | `std_msgs/Float32` | distance (m) au robot le plus proche dans le cône avant (±35°), -1 si aucun | **Robot trop proche** : `DISTANCE_SECURITE` sous `distance_securite` (0,45 m), reprise au-delà de `distance_reprise` (0,60 m) |
+| `flotte/ceder` | `std_msgs/Bool` | l'intersection devant est réservée par l'autre robot | **Intersection occupée** : `CEDER_PASSAGE` |
+| `flotte/face_a_face` | `std_msgs/Bool` | face à face dans un couloir, et c'est à ce robot de faire demi-tour | **Cul-de-sac ou face à face** : `DEMI_TOUR` |
+
+Règles :
+
+- **Distance de sécurité** : arrêt derrière l'autre robot, avec hystérésis pour ne pas avancer et freiner à chaque tick. Un robot devant explique aussi le « mur » vu au LiDAR : ce n'est pas un cul-de-sac, on ne fait pas demi-tour.
+- **Intersections** : comme un feu virtuel, un robot à la fois. Un robot réserve l'intersection en s'en approchant (à moins de 90 cm du centre, cap vers le centre) et la libère en sortant. Un robot arrêté au stop ou au feu ne réserve pas, et libère l'intersection s'il l'avait réservée en approchant : le stop cède le passage à celui qui arrive par la route prioritaire. Arrivée simultanée : le plus proche du centre passe. Dans une file, seul le robot de tête réserve. On ne fait jamais céder un robot déjà dans l'intersection.
+- **Face à face** : le couloir fait 30 cm, deux robots ne peuvent pas s'y croiser. Le moins prioritaire (`robot2`) fait demi-tour, l'autre attend derrière.
+
+Les centres des intersections sont dans `config/flotte.yaml` (repris de `JUNCTIONS`
+dans `scripts/gen_circuit.py`) : à mettre à jour si le circuit change. Sur les vrais
+robots, les poses viendraient de la localisation de chaque robot au lieu de Gazebo.
 
 ## Paramètres
 
