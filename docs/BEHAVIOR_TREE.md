@@ -236,8 +236,10 @@ Tous les topics des nœuds sont relatifs (`scan`, `cmd_vel`, `decision/state`...
 sauf le feu (`/traffic_light/state`) et les poses Gazebo (`/gazebo/pose_info`), qui
 sont partagés. Sans namespace, les noms ne changent pas.
 
-Le nœud `flotte` (`flotte.py`, logique sans ROS) lit la pose de chaque robot dans
-Gazebo et l'action de son arbre, et publie pour chacun :
+Deux façons de gérer les rencontres, avec les mêmes topics vers l'arbre :
+
+- `coordination:=lidar` (défaut) : un nœud `robots_lidar` par robot, avec son seul LiDAR et son odométrie. Aucune position globale, aucun message entre robots : c'est la version prévue pour les vrais robots.
+- `coordination:=gazebo` : un nœud `flotte` (`flotte.py`) lit la pose de tous les robots dans Gazebo et l'action de leur arbre, et réserve les intersections.
 
 | Topic | Type | Sens | Branche de l'arbre |
 | --- | --- | --- | --- |
@@ -245,7 +247,19 @@ Gazebo et l'action de son arbre, et publie pour chacun :
 | `flotte/ceder` | `std_msgs/Bool` | l'intersection devant est réservée par l'autre robot | **Intersection occupée** : `CEDER_PASSAGE` |
 | `flotte/face_a_face` | `std_msgs/Bool` | face à face dans un couloir, et c'est à ce robot de faire demi-tour | **Cul-de-sac ou face à face** : `DEMI_TOUR` |
 
-Règles :
+### Au LiDAR seul (`robots_lidar.py`)
+
+**Reconnaître un robot.** Le LiDAR (18 cm du sol) touche le haut de l'autre TurtleBot : un amas de rayons étroit (7 à 8 cm, 25 cm au plus), avec un saut d'au moins 15 cm vers plus loin des **deux** côtés. Un mur est continu au moins d'un côté, et le fond d'un cul-de-sac fait toute la largeur du couloir. L'amas doit être vu sur 2 scans. Il est suivi dans le repère de l'odométrie, ce qui donne sa vitesse réelle.
+
+**Règles.**
+
+- **Distance de sécurité** : le robot le plus proche dans le cône avant, mêmes seuils que ci-dessus.
+- **Intersection** : à l'entrée, le robot cède tant qu'un autre est au centre ou arrive. Un robot arrêté à l'entrée d'une autre branche (stop, feu) ne bloque pas : on passe après l'avoir vu immobile 1 s, ou 2,5 s s'il est à droite. Ce délai plus long départage deux robots qui s'attendent : celui de droite part le premier.
+- **Face à face** : si l'autre est venu vers nous et que les deux sont arrêtés, demi-tour après `delai_face_a_face`. Ce délai doit être **différent sur chaque robot** (2 s pour `robot2`, 12 s pour `robot1` dans le launch), sinon ils font demi-tour ensemble. Sans avoir vu l'autre approcher, il faut 30 s de plus : une file au feu ne fait pas demi-tour.
+
+**Limites.** Les murs (25 cm) sont plus hauts que le LiDAR : un robot qui arrive par le côté n'est vu que depuis l'entrée de l'intersection. Il n'y a plus de « premier arrivé, premier servi ». Tout objet étroit et isolé à hauteur du LiDAR est pris pour un robot. Paramètres dans `config/robots_lidar.yaml`.
+
+### Avec les poses de Gazebo (`flotte.py`)
 
 - **Distance de sécurité** : arrêt derrière l'autre robot, avec hystérésis pour ne pas avancer et freiner à chaque tick. Un robot devant explique aussi le « mur » vu au LiDAR : ce n'est pas un cul-de-sac, on ne fait pas demi-tour.
 - **Intersections** : comme un feu virtuel, un robot à la fois. Un robot réserve l'intersection en s'en approchant (à moins de 90 cm du centre, cap vers le centre) et la libère en sortant. Un robot arrêté au stop ou au feu ne réserve pas, et libère l'intersection s'il l'avait réservée en approchant : le stop cède le passage à celui qui arrive par la route prioritaire. Arrivée simultanée : le plus proche du centre passe. Dans une file, seul le robot de tête réserve. On ne fait jamais céder un robot déjà dans l'intersection.

@@ -1,0 +1,17 @@
+# Anti-collision entre robots au LiDAR seul (trafficbot_decision/robots_lidar.py).
+robots_lidar:
+  ros__parameters:
+    portee: 1.2              # m, au-delà on ne cherche pas de robot
+    largeur_max: 0.25        # m, amas plus large : mur
+    rayon_robot: 0.04        # m, du point touché au centre du LiDAR de l'autre robot
+    cone_devant_deg: 35.0    # demi-angle du cône avant
+    # Intersection, vue de l'entrée (arrêt au stop : LiDAR à ~45 cm du centre)
+    centre_x: 0.45           # m
+    rayon_centre: 0.32       # m : un robot là-dedans est dans l'intersection
+    zone_x_max: 1.0          # m
+    zone_y_max: 0.90         # m
+    delai_gauche: 1.0        # s, robot immobile à gauche ou en face : on passe
+    delai_droite: 2.5        # s, immobile à droite (plus long : priorité à droite)
+    # Face à face : à régler différemment sur chaque robot, sinon ils font demi-tour ensemble
+    delai_face_a_face: 2.0   # s
+    delai_blocage: 30.0      # s de plus si l'autre n'a pas été vu approcher (feu, file)

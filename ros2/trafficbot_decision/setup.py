@@ -28,6 +28,7 @@ setup(
             'fake_detections = trafficbot_decision.fake_detections:main',
             'cmd_vel_mux = trafficbot_decision.cmd_vel_mux:main',
             'flotte_node = trafficbot_decision.flotte_node:main',
+            'robots_lidar = trafficbot_decision.robots_lidar_node:main',
         ],
     },
 )
