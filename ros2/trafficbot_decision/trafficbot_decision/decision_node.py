@@ -9,9 +9,11 @@ import math
 
 import rclpy
 from rclpy.action import ActionClient
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy, qos_profile_sensor_data
-from sensor_msgs.msg import LaserScan
+from nav_msgs.msg import Odometry
+from sensor_msgs.msg import CameraInfo, LaserScan
 from std_msgs.msg import Bool, Float32, String
 from vision_msgs.msg import Detection2DArray
 
@@ -34,11 +36,21 @@ class DecisionNode(Node):
         self.declare_parameter('image_height', 320)
         self.declare_parameter('score_min', 0.5)
         self.declare_parameter('aire_min', 0.02)
+        self.declare_parameter('distance_armement', 1.0)
+        self.declare_parameter('marge_sans_jonction', 0.15)
+        self.declare_parameter('distance_arret_feu', 0.50)
+        self.declare_parameter('focale_y', 1.155)   # remplacée par /camera/camera_info
+        self.declare_parameter('hauteur_stop', 0.10)
+        self.declare_parameter('hauteur_feu', 0.125)
         self.declare_parameter('images_confirmation', 3)
         self.declare_parameter('duree_stop', 3.0)
         self.declare_parameter('delai_grace_stop', 5.0)
+        self.declare_parameter('oubli_stop', 1.0)
         self.declare_parameter('distance_mur', 0.35)
         self.declare_parameter('timeout_feu', 2.0)
+        self.declare_parameter('source_feu', 'topic')
+        self.declare_parameter('images_confirmation_vert', 5)
+        self.declare_parameter('delai_impasse', 1.0)
         self.declare_parameter('demi_angle_mur_deg', 20.0)
         self.declare_parameter('preference_branches', ['tout_droit', 'droite', 'gauche'])
         self.declare_parameter('duree_demi_tour_simule', 3.0)
@@ -51,11 +63,21 @@ class DecisionNode(Node):
         self.fsm = DecisionBT(Parametres(
             score_min=g('score_min').value,
             aire_min=g('aire_min').value,
+            distance_armement=g('distance_armement').value,
+            marge_sans_jonction=g('marge_sans_jonction').value,
+            distance_arret_feu=g('distance_arret_feu').value,
+            focale_y=g('focale_y').value,
+            hauteur_stop=g('hauteur_stop').value,
+            hauteur_feu=g('hauteur_feu').value,
             images_confirmation=g('images_confirmation').value,
             duree_stop=g('duree_stop').value,
             delai_grace_stop=g('delai_grace_stop').value,
+            oubli_stop=g('oubli_stop').value,
             distance_mur=g('distance_mur').value,
             timeout_feu=g('timeout_feu').value,
+            source_feu=g('source_feu').value,
+            images_confirmation_vert=g('images_confirmation_vert').value,
+            delai_impasse=g('delai_impasse').value,
             preference_branches=tuple(g('preference_branches').value),
             distance_securite=g('distance_securite').value,
             distance_reprise=g('distance_reprise').value,
@@ -68,12 +90,17 @@ class DecisionNode(Node):
         self.create_subscription(LaserScan, 'scan', self.cb_scan, qos_profile_sensor_data)
         self.create_subscription(Bool, 'traffic/at_intersection', self.cb_intersection, 10)
         self.create_subscription(String, 'traffic/openings', self.cb_ouvertures, 10)
+        self.create_subscription(Bool, 'traffic/junction_ahead', self.cb_jonction, 10)
+        self.create_subscription(Odometry, 'odom', self.cb_odom, 10)
+        self.create_subscription(CameraInfo, 'camera/camera_info', self.cb_camera, 10)
         # Autres robots (nœud flotte, simulation à plusieurs robots)
         self.create_subscription(Float32, 'flotte/robot_devant', self.cb_robot_devant, 10)
         self.create_subscription(Bool, 'flotte/ceder',
                                  lambda m: self.fsm.maj_ceder(m.data, self.maintenant()), 10)
         self.create_subscription(Bool, 'flotte/face_a_face',
                                  lambda m: self.fsm.maj_face_a_face(m.data, self.maintenant()), 10)
+        self.odom_precedente = None
+        self.distance_parcourue = 0.0
 
         # --- Sorties ---
         # Transient local : un nœud qui démarre plus tard reçoit la dernière valeur.
@@ -99,6 +126,11 @@ class DecisionNode(Node):
     def maintenant(self):
         return self.get_clock().now().nanoseconds * 1e-9
 
+    def cb_robot_devant(self, msg):
+        # -1 : aucun robot devant
+        d = msg.data if msg.data >= 0.0 else None
+        self.fsm.maj_robot_devant(d, self.maintenant())
+
     def cb_detections(self, msg):
         w = float(self.get_parameter('image_width').value)
         h = float(self.get_parameter('image_height').value)
@@ -107,11 +139,14 @@ class DecisionNode(Node):
             if not d.results:
                 continue
             best = max(d.results, key=lambda r: r.hypothesis.score)
+            haut = d.bbox.center.position.y - d.bbox.size_y / 2
             detections.append(Detection(
                 classe=best.hypothesis.class_id,
                 score=best.hypothesis.score,
                 cx=d.bbox.center.position.x / w,
                 aire=(d.bbox.size_x * d.bbox.size_y) / (w * h),
+                hauteur=d.bbox.size_y / h,
+                coupee=haut <= 1.0,           # touche le haut de l'image
             ))
         self.fsm.maj_detections(detections)
 
@@ -128,17 +163,29 @@ class DecisionNode(Node):
                 distances.append(r)
         self.fsm.maj_distance_avant(min(distances) if distances else None)
 
+    def cb_jonction(self, msg):
+        self.fsm.ctx.maj_jonction_devant(msg.data)
+
+    def cb_odom(self, msg):
+        p = msg.pose.pose.position
+        if self.odom_precedente is not None:
+            self.distance_parcourue += math.hypot(p.x - self.odom_precedente[0],
+                                                  p.y - self.odom_precedente[1])
+        self.odom_precedente = (p.x, p.y)
+        self.fsm.ctx.maj_odometrie(self.distance_parcourue)
+
+    def cb_camera(self, msg):
+        # focale verticale rapportée à la hauteur de l'image : indépendante de la
+        # résolution, et du redimensionnement en 320 x 320 du détecteur
+        if msg.height > 0 and msg.k[4] > 0:
+            self.fsm.ctx.p.focale_y = msg.k[4] / msg.height
+
     def cb_intersection(self, msg):
         self.fsm.maj_intersection(msg.data)
 
     def cb_ouvertures(self, msg):
         # « gauche,tout_droit » ; chaîne vide = aucune ouverture (cul-de-sac)
         self.fsm.maj_ouvertures([b.strip() for b in msg.data.split(',') if b.strip()])
-
-    def cb_robot_devant(self, msg):
-        # -1 : aucun robot devant
-        d = msg.data if msg.data >= 0.0 else None
-        self.fsm.maj_robot_devant(d, self.maintenant())
 
     # ------------------------------------------------------------------
     def cycle(self):
@@ -197,7 +244,7 @@ def main(args=None):
     node = DecisionNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()

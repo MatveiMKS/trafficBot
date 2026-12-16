@@ -3,7 +3,7 @@
 
     ros2 launch trafficbot_decision simulation_deux_robots.launch.py
     ros2 launch trafficbot_decision simulation_deux_robots.launch.py gui:=false
-    ros2 launch trafficbot_decision simulation_deux_robots.launch.py x2:=4.0 y2:=1.2 yaw2:=1.5708
+    ros2 launch trafficbot_decision simulation_deux_robots.launch.py x2:=8.0 y2:=2.4 yaw2:=1.5708
 
 Chaque robot a son namespace (/robot1, /robot2) et sa propre chaîne complète, comme
 simulation.launch.py : Gazebo (robot.launch.py), détecteur vérité terrain, behavior
@@ -16,12 +16,12 @@ Le nœud `flotte` coordonne les deux robots (flotte.py) :
   - face à face dans un couloir : robot2 fait demi-tour, robot1 attend.
 
 Positions de départ par défaut, choisies pour que les deux robots se disputent J2 :
-  robot1 en (3.0, 2.4) vers l'ouest, sur la route du haut : il arrive au feu de J2 ;
-  robot2 en (2.0, 1.6) vers le nord, sur la route du milieu : il arrive à J2 par le
+  robot1 en (6.0, 4.8) vers l'ouest, sur la route du haut : il arrive au feu de J2 ;
+  robot2 en (4.0, 3.2) vers le nord, sur la route du milieu : il arrive à J2 par le
   sud (pas de feu) et tourne à gauche (vers l'ouest) à cause de interdit_droite.
 Le premier engagé passe, l'autre cède ; ensuite ils roulent l'un derrière l'autre
 vers l'ouest et le second garde ses distances. Pour un simple suivi en file :
-x1:=1.6 y1:=0.0 yaw1:=0.0 x2:=1.0 y2:=0.0 yaw2:=0.0.
+x1:=3.0 y1:=0.0 yaw1:=0.0 x2:=2.0 y2:=0.0 yaw2:=0.0.
 Suivre : ros2 topic echo /robot1/decision/state, /flotte/reservations.
 """
 
@@ -38,7 +38,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, PushRosNamespace
 
 ROBOTS = ('robot1', 'robot2')
-DEPARTS = {'robot1': ('3.0', '2.4', '3.1416'), 'robot2': ('2.0', '1.6', '1.5708')}
+DEPARTS = {'robot1': ('6.0', '4.8', '3.1416'), 'robot2': ('4.0', '3.2', '1.5708')}
 SIM_TIME = {'use_sim_time': True}
 
 

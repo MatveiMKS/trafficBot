@@ -52,8 +52,8 @@ class Pose:
 class ParametresFlotte:
     cone_devant_deg: float = 35.0       # demi-angle du cône avant (virages compris)
     portee_devant: float = 1.0          # m, au-delà on ignore l'autre robot
-    rayon_approche: float = 0.50        # m du centre : on réserve l'intersection
-    rayon_interieur: float = 0.25       # m du centre : dans l'intersection
+    rayon_approche: float = 0.90        # m du centre : on réserve l'intersection
+    rayon_interieur: float = 0.35       # m du centre : dans l'intersection
     cos_vers_centre: float = 0.3        # cap « vers le centre » : cos(angle) > 0.3
     portee_face_a_face: float = 0.8     # m
     cos_face_a_face: float = -0.7       # caps opposés à ±45° près

@@ -34,6 +34,7 @@ INTERDIT_DROITE = 'interdit_droite'
 FEU_ROUGE = 'feu_rouge'
 FEU_VERT = 'feu_vert'
 CLASSES_FEU = (FEU_ROUGE, FEU_VERT)
+IMMEDIAT = 'immediat'
 
 
 @dataclass
@@ -42,23 +43,55 @@ class Detection:
 
     cx : abscisse du centre de la boîte, dans [0, 1] (0 = bord gauche).
     aire : aire de la boîte divisée par l'aire de l'image, dans [0, 1].
+    hauteur : hauteur de la boîte divisée par celle de l'image (0 : inconnue).
+    coupee : la boîte touche le haut de l'image (panneau coupé : hauteur fausse).
     """
 
     classe: str
     score: float
     cx: float
     aire: float
+    hauteur: float = 0.0
+    coupee: bool = False
 
 
 @dataclass
 class Parametres:
     score_min: float = 0.5           # score minimal d'une détection
-    aire_min: float = 0.02           # panneau « proche » : boîte >= 2 % de l'image
+    aire_min: float = 0.02           # sans hauteur de boîte : panneau « proche » à 2 % de l'image
+    # Où s'arrêter au stop et au feu : la caméra arme l'arrêt, le LiDAR dit où.
+    # Un stop ou un feu confirmé à moins de distance_armement (distance estimée par la
+    # taille du panneau) est armé ; le robot s'arrête à l'entrée de l'intersection
+    # (/traffic/junction_ahead ou at_intersection). Si aucune intersection ne vient, il
+    # s'arrête après avoir parcouru la distance estimée du panneau + marge_sans_jonction
+    # (odométrie).
+    distance_armement: float = 1.0   # m
+    marge_sans_jonction: float = 0.15  # m
+    # Feu : arrêt à cette distance de la caméra, avant l'intersection si besoin, pour
+    # que le feu (de l'autre côté de l'intersection, à 27 cm du sol) reste dans l'image
+    distance_arret_feu: float = 0.50  # m
+    focale_y: float = 1.155          # focale verticale / hauteur de l'image (camera_info)
+    hauteur_stop: float = 0.10       # m, hauteur réelle du panneau stop
+    hauteur_feu: float = 0.125       # m, hauteur du boîtier du feu
     images_confirmation: int = 3     # images consécutives avant de croire un panneau
     duree_stop: float = 3.0          # s d'arrêt au stop
     delai_grace_stop: float = 5.0    # s pendant lesquelles on ignore le stop après être reparti
+    # Un stop respecté reste ignoré tant qu'il est visible : il ne redéclenche un arrêt
+    # qu'après oubli_stop sans le voir. Le délai de grâce seul ne suffit pas quand le
+    # robot avance lentement (simulation chargée) : à la fin du délai, le même panneau
+    # était encore proche et le robot s'arrêtait une deuxième fois, dans l'intersection.
+    oubli_stop: float = 1.0          # s
     distance_mur: float = 0.35       # m, mur devant (cul-de-sac si aucune ouverture)
     timeout_feu: float = 2.0         # s sans message du feu : topic considéré muet
+    # Couleur du feu : 'topic' (feu connecté /traffic_light/state, la vision de secours)
+    # ou 'vision' (caméra seule : le topic est ignoré, utilisé avec le détecteur ONNX).
+    source_feu: str = 'topic'
+    # Vision seule : le vert doit être vu sur plus d'images que le rouge pour repartir
+    # (une confusion rouge/vert ne doit pas lancer le robot dans l'intersection).
+    images_confirmation_vert: int = 5
+    # Au pied d'un T, une ouverture latérale apparaît quelques scans avant l'autre :
+    # l'impasse (aucune branche autorisée) doit durer delai_impasse avant le demi-tour
+    delai_impasse: float = 1.0       # s
     preference_branches: tuple = (TOUT_DROIT, DROITE, GAUCHE)
     # --- Plusieurs robots (topics flotte/*, voir flotte.py) ---
     distance_securite: float = 0.45  # m entre centres : on s'arrête derrière l'autre robot
@@ -105,10 +138,19 @@ class Contexte:
 
         # Mémoire de travail
         self.compteurs = {}           # classe -> nb d'images consécutives
-        self.proches = set()          # classes confirmées et proches à l'instant t
-        self.feu_proche = False
+        self.confirmees = set()       # classes confirmées à l'instant t
+        # 'stop' / 'feu' armés -> odométrie du point d'arrêt de secours (None : inconnue),
+        # ou IMMEDIAT (détecteur sans hauteur de boîte : arrêt dès l'armement)
+        self.armes = {}
+        self.jonction_devant = False  # /traffic/junction_ahead
+        self.odometrie = None         # m parcourus depuis le démarrage
         self.branches_interdites = set()
+        self.interdites_par_panneau = set()   # gauche / droite des panneaux d'interdiction
+        self.sens_interdit = None             # (aire, branche) de la vue la plus proche
+        self.t_debut_impasse = None
         self.t_fin_dernier_stop = None
+        self.stop_respecte = False    # le stop visible a déjà été respecté
+        self.t_dernier_stop_vu = None
 
         # Écrit par les actions de l'arbre
         self.etat = SUIVRE
@@ -129,21 +171,64 @@ class Contexte:
             if d.classe not in vues or d.aire > vues[d.classe].aire:
                 vues[d.classe] = d
 
+        if STOP in vues:
+            self.t_dernier_stop_vu = self.t
+
         # Compteur d'images consécutives par classe : un faux positif isolé
         # ne déclenche rien.
         self.compteurs = {c: self.compteurs.get(c, 0) + 1 for c in vues}
 
-        self.proches = set()
+        self.confirmees = set()
         for classe, d in vues.items():
             if self.compteurs[classe] < self.p.images_confirmation:
                 continue
+            self.confirmees.add(classe)
             # Les interdictions sont mémorisées dès qu'elles sont confirmées,
             # même de loin : elles serviront à la prochaine intersection.
             self._memoriser_interdiction(d)
-            if d.aire >= self.p.aire_min:
-                self.proches.add(classe)
+            if classe == STOP and not self.stop_respecte:
+                self._armer('stop', d, self.p.hauteur_stop)
+            elif classe in CLASSES_FEU:
+                self._armer('feu', d, self.p.hauteur_feu)
 
-        self.feu_proche = any(c in self.proches for c in CLASSES_FEU)
+    def distance_panneau(self, d, hauteur_reelle):
+        """Distance caméra -> panneau (m) par le modèle sténopé, None si inconnue."""
+        if d.hauteur <= 0 or d.coupee:
+            return None
+        return self.p.focale_y * hauteur_reelle / d.hauteur
+
+    def _armer(self, cle, d, hauteur_reelle):
+        """Arme l'arrêt au stop ou au feu ; garde le point d'arrêt de secours.
+
+        Sans hauteur de boîte (ancien détecteur), on retombe sur l'aire : arrêt
+        immédiat dès que la boîte dépasse aire_min.
+        """
+        if d.hauteur <= 0:
+            if d.aire >= self.p.aire_min:
+                self.armes[cle] = IMMEDIAT
+            return
+        dist = self.distance_panneau(d, hauteur_reelle)
+        if dist is None:                      # panneau coupé en haut : déjà armé de plus loin
+            return
+        if dist <= self.p.distance_armement or cle in self.armes:
+            self.armes[cle] = None if self.odometrie is None else self.odometrie + dist
+
+    def au_point_d_arret(self, cle):
+        """Le robot est là où il doit s'arrêter pour ce stop ou ce feu armé."""
+        if cle not in self.armes:
+            return False
+        panneau = self.armes[cle]            # odométrie à laquelle la caméra arrive au panneau
+        if panneau == IMMEDIAT or self.jonction_devant or self.a_intersection:
+            return True
+        if panneau is None or self.odometrie is None:
+            return False
+        if cle == 'feu':
+            # Le feu est de l'autre côté de l'intersection, au-dessus du robot : on
+            # s'arrête à distance_arret_feu de lui pour le voir en entier pendant
+            # l'attente (plus près, son haut sort de l'image). L'entrée de
+            # l'intersection reste un garde-fou.
+            return self.odometrie >= panneau - self.p.distance_arret_feu
+        return self.odometrie >= panneau + self.p.marge_sans_jonction
 
     def maj_feu(self, etat, t=None):
         """À appeler à chaque message /traffic_light/state.
@@ -159,7 +244,21 @@ class Contexte:
 
     def maj_intersection(self, valeur):
         """Le suivi de couloir signale qu'il est (ou n'est plus) à l'intersection."""
+        if valeur and not self.a_intersection and self.etat != ATTENTE_FEU:
+            # engagé dans l'intersection : le feu ne compte plus (sinon un passage au
+            # rouge pendant la traversée arrêterait le robot au milieu)
+            self.armes.pop('feu', None)
         self.a_intersection = bool(valeur)
+        if not self.a_intersection:
+            self.t_debut_impasse = None
+
+    def maj_jonction_devant(self, valeur):
+        """L'entrée d'une intersection est juste devant (/traffic/junction_ahead)."""
+        self.jonction_devant = bool(valeur)
+
+    def maj_odometrie(self, distance):
+        """Distance parcourue depuis le démarrage (m), intégrée depuis /odom."""
+        self.odometrie = distance
 
     def maj_ouvertures(self, branches):
         """Ouvertures réelles vues par le suivi de couloir (/traffic/openings)."""
@@ -245,6 +344,8 @@ class Contexte:
         Un état plus vieux que `timeout_feu` ne compte plus : si le nœud du feu
         s'arrête pendant le rouge, le robot ne doit pas rester bloqué.
         """
+        if self.p.source_feu == 'vision':
+            return None                       # caméra seule : le topic est ignoré
         if self.etat_feu is None or self.t_feu is None:
             return None
         if self.t - self.t_feu > self.p.timeout_feu:
@@ -257,26 +358,52 @@ class Contexte:
         Le topic du feu connecté fait foi. La vision ne sert qu'à savoir que
         le robot est arrivé au feu, et de secours si le topic est muet.
         """
-        if not self.feu_proche:
+        if not self.au_point_d_arret('feu'):
             return False
         couleur = self.couleur_feu()
         if couleur is not None:
             return couleur in ('rouge', 'orange')
-        return FEU_ROUGE in self.proches
+        return FEU_ROUGE in self.confirmees
 
     def feu_vert(self):
         """Le feu est passé au vert (topic, ou vision si le topic est muet)."""
         couleur = self.couleur_feu()
         if couleur is not None:
             return couleur == 'vert'
-        return FEU_VERT in self.proches
+        if FEU_VERT not in self.confirmees:
+            return False
+        if self.p.source_feu == 'vision':
+            return self.compteurs.get(FEU_VERT, 0) >= self.p.images_confirmation_vert
+        return True
 
     def stop_a_respecter(self):
-        return STOP in self.proches and not self.en_grace_stop()
+        if self.stop_respecte:
+            # « pas vu » compte depuis la fin de l'arrêt au plus tôt
+            vu = max(self.t_dernier_stop_vu or 0.0, self.t_fin_dernier_stop or 0.0)
+            if self.t - vu >= self.p.oubli_stop:
+                self.stop_respecte = False  # panneau perdu de vue : le prochain compte
+        return (self.au_point_d_arret('stop') and not self.en_grace_stop()
+                and not self.stop_respecte)
 
     def en_grace_stop(self):
         return (self.t_fin_dernier_stop is not None
                 and self.t - self.t_fin_dernier_stop < self.p.delai_grace_stop)
+
+    def impasse_confirmee(self):
+        """Aucune branche autorisée depuis au moins delai_impasse.
+
+        Appelée à chaque tick où l'arbre constate l'impasse ; une branche autorisée
+        ou la sortie de l'intersection remet le chrono à zéro.
+        """
+        if self.t_debut_impasse is None:
+            self.t_debut_impasse = self.t
+        return self.t - self.t_debut_impasse >= self.p.delai_impasse
+
+    def effacer_interdictions(self):
+        """Intersection passée ou demi-tour : les panneaux vus ne s'appliquent plus."""
+        self.branches_interdites.clear()
+        self.interdites_par_panneau.clear()
+        self.sens_interdit = None
 
     def branches_autorisees(self):
         """Branches de preference_branches ouvertes et non interdites, dans l'ordre."""
@@ -286,13 +413,25 @@ class Contexte:
 
     def _memoriser_interdiction(self, d):
         if d.classe == INTERDIT_GAUCHE:
+            self.interdites_par_panneau.add(GAUCHE)
             self.branches_interdites.add(GAUCHE)
         elif d.classe == INTERDIT_DROITE:
+            self.interdites_par_panneau.add(DROITE)
             self.branches_interdites.add(DROITE)
         elif d.classe == SENS_INTERDIT:
-            # Le panneau est posé à l'entrée de la branche interdite :
-            # sa position dans l'image dit de quelle branche il s'agit.
-            self.branches_interdites.add(branche_depuis_position(d.cx))
+            # Le panneau est posé à l'entrée de la branche interdite : sa position
+            # dans l'image dit de quelle branche il s'agit. De loin, un panneau posé
+            # sur le côté de l'intersection paraît au centre : seule la vue la plus
+            # proche (la plus grande boîte) compte.
+            branche = branche_depuis_position(d.cx)
+            if self.sens_interdit is not None:
+                aire, ancienne = self.sens_interdit
+                if d.aire < aire:
+                    return
+                if ancienne != branche and ancienne not in self.interdites_par_panneau:
+                    self.branches_interdites.discard(ancienne)
+            self.sens_interdit = (d.aire, branche)
+            self.branches_interdites.add(branche)
 
 
 def branche_depuis_position(cx):

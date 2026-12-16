@@ -1,7 +1,7 @@
 """Tests de la manœuvre de demi-tour (trafficbot_lane/u_turn.py), sans ROS.
 
 Un petit simulateur cinématique fait rouler le Burger dans un couloir fermé de
-30 cm : odométrie (éventuellement faussée, comme quand les roues patinent), LiDAR
+60 cm (route du circuit) : odométrie (éventuellement faussée, comme quand les roues patinent), LiDAR
 à 5 Hz par lancer de rayons sur les murs, commande à 20 Hz. On vérifie que le robot
 se retrouve dans l'autre sens, aligné, centré, sans que sa silhouette (boîte de
 collision et roues de l'URDF) ne traverse un mur.
@@ -15,8 +15,8 @@ import pytest
 
 from trafficbot_lane.u_turn import ANNULE, ECHEC, FINI, UTurn, UTurnParams
 
-H = 0.15          # demi-largeur du couloir (faces intérieures des murs)
-FOND = 1.0        # x du mur du fond
+H = 0.30          # demi-largeur de la route du circuit (faces intérieures des murs)
+FOND = 2.4        # x du mur du fond
 LIDAR_X = -0.032
 
 # Silhouette du Burger dans base_link (URDF turtlebot3_burger_pi_cam) :
@@ -205,7 +205,7 @@ def test_attend_l_odometrie():
     assert not m.fini
 
 
-@pytest.mark.parametrize('y, cap_deg', [(0.01, -4.0), (-0.015, 3.0), (0.02, 0.0)])
+@pytest.mark.parametrize('y, cap_deg', [(0.01, -4.0), (-0.015, 3.0), (0.02, 0.0), (0.08, 3.0), (-0.10, -5.0)])
 def test_divers_departs(y, cap_deg):
     sim = depart_fond(y=y, cap_deg=cap_deg, seed=7)
     m = executer(sim, UTurn(math.pi))

@@ -3,7 +3,7 @@
 
     ros2 launch trafficbot_gazebo circuit.launch.py
     ros2 launch trafficbot_gazebo circuit.launch.py gui:=false      # sans fenêtre
-    ros2 launch trafficbot_gazebo circuit.launch.py x:=2.5 y:=0.6 yaw:=1.57
+    ros2 launch trafficbot_gazebo circuit.launch.py x:=5.0 y:=1.2 yaw:=1.57
     ros2 launch trafficbot_gazebo circuit.launch.py world:=couloir_ferme   # autre monde de worlds/
     ros2 launch trafficbot_gazebo circuit.launch.py robot:=false   # monde seul (plusieurs robots)
 
@@ -23,7 +23,7 @@ import yaml
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
+from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument, GroupAction,
                             IncludeLaunchDescription, OpaqueFunction,
                             SetEnvironmentVariable)
 from launch.conditions import IfCondition
@@ -68,10 +68,19 @@ def generate_launch_description():
         env.append(AppendEnvironmentVariable(var, tb3_models))
         env.append(AppendEnvironmentVariable(var, descr_parent))
 
-    gz_server = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
-        launch_arguments={'gz_args': ['-r -s -v2 ', world], 'on_exit_shutdown': 'true'}.items(),
-    )
+    # software_rendering:=true : le serveur (capteurs : caméra, gpu_lidar) est rendu par
+    # llvmpipe au lieu du GPU. Sur certaines cartes (Intel/Mesa dans la distrobox), le
+    # gpu_lidar renvoie des quarts de scan entiers à -inf près des murs ; le rendu
+    # logiciel les supprime (simulation ~20 % plus lente). La fenêtre garde le GPU.
+    gz_server = GroupAction([
+        SetEnvironmentVariable('LIBGL_ALWAYS_SOFTWARE', '1',
+                               condition=IfCondition(LaunchConfiguration('software_rendering'))),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
+            launch_arguments={'gz_args': ['-r -s -v2 ', world],
+                              'on_exit_shutdown': 'true'}.items(),
+        ),
+    ])
     gz_client = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(ros_gz_sim, 'launch', 'gz_sim.launch.py')),
         launch_arguments={'gz_args': '-g -v2'}.items(),
@@ -106,12 +115,15 @@ def generate_launch_description():
         DeclareLaunchArgument('ground_truth', default_value='true',
                               description='Publier /traffic/detections depuis Gazebo '
                                           '(false quand le vrai détecteur tourne)'),
+        DeclareLaunchArgument('software_rendering', default_value='false',
+                              description='Rendu logiciel des capteurs (gpu_lidar à -inf '
+                                          'sur certaines cartes graphiques)'),
         DeclareLaunchArgument('caster_friction', default_value='0.01',
                               description="Frottement du patin arrière en simulation ('' : URDF du prof tel quel)"),
         DeclareLaunchArgument('robot', default_value='true',
                               description='Faire apparaître le robot (false : monde seul, '
                                           'les robots sont ajoutés par robot.launch.py)'),
-        DeclareLaunchArgument('x', default_value='1.0'),
+        DeclareLaunchArgument('x', default_value='2.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('yaw', default_value='0.0'),
         SetEnvironmentVariable('TURTLEBOT3_MODEL', 'burger'),

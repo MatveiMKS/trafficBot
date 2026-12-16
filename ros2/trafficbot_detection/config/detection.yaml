@@ -1,0 +1,26 @@
+detection_node:
+  ros__parameters:
+    release: v1_yolo11n_320     # models/<release>/
+    precision: fp32             # fp32 | fp16 | int8 -> models/<release>/<precision>.onnx
+    models_dir: ''              # '' : cherché en remontant depuis le module (dépôt trafficBot)
+    score_min: 0.25             # seuil de score (la décision filtre ensuite à 0.5)
+    iou: 0.45                   # NMS par classe
+    max_det: 20
+    providers: ['CPUExecutionProvider']
+    threads: 2                  # threads onnxruntime (0 = tous les cœurs)
+    spin_wait: false            # attente active des threads : ~4x plus de CPU pour rien
+    class_map:                  # nom de labels.txt -> classe publiée (noms de la décision)
+      - 'stop:stop'
+      - 'no_entry:sens_interdit'
+      - 'no_turn_right:interdit_droite'
+      - 'no_turn_left:interdit_gauche'
+      - 'red_light:feu_rouge'
+      - 'green_light:feu_vert'
+    input_width: 320            # repère des boîtes publiées, comme ground_truth_detector
+    input_height: 320
+    input_mode: stretch
+    max_rate_hz: 10.0           # inférences par seconde au plus (0 : chaque image)
+    image_topic: camera/image_raw
+    detections_topic: traffic/detections
+    publish_image: false        # /traffic/detections/image avec les boîtes
+    stats_every: 100            # images entre deux logs de latence

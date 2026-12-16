@@ -11,7 +11,12 @@ from trafficbot_decision.flotte import Flotte, ParametresFlotte, Pose
 from trafficbot_decision.mux import ARRET, ZERO, Mux
 
 EST, NORD, OUEST = 0.0, math.pi / 2, math.pi
-J2 = (2.0, 2.4)
+J2 = (4.0, 4.8)   # circuit agrandi ×2
+
+
+def pj(dx, dy, cap):
+    """Pose à (dx, dy) du centre de J2."""
+    return Pose(J2[0] + dx, J2[1] + dy, cap)
 
 
 def flotte(**kw):
@@ -57,19 +62,19 @@ def test_meme_sens_pas_de_face_a_face():
 def test_premier_arrive_premier_servi():
     f = flotte()
     # robot1 arrive par l'est, robot2 encore loin au sud
-    c = f.calculer({'robot1': Pose(2.4, 2.4, OUEST), 'robot2': Pose(2.0, 1.6, NORD)})
+    c = f.calculer({'robot1': pj(0.8, 0.0, OUEST), 'robot2': pj(0.0, -1.6, NORD)})
     assert f.reservations == {'J2': 'robot1'} and not c['robot1'].ceder
     # robot2 arrive à son tour : il cède
-    c = f.calculer({'robot1': Pose(2.1, 2.4, OUEST), 'robot2': Pose(2.0, 2.0, NORD)})
+    c = f.calculer({'robot1': pj(0.2, 0.0, OUEST), 'robot2': pj(0.0, -0.8, NORD)})
     assert c['robot2'].ceder and not c['robot1'].ceder
     # robot1 est sorti par l'ouest : J2 passe à robot2
-    c = f.calculer({'robot1': Pose(1.5, 2.4, OUEST), 'robot2': Pose(2.0, 2.0, NORD)})
+    c = f.calculer({'robot1': pj(-1.0, 0.0, OUEST), 'robot2': pj(0.0, -0.8, NORD)})
     assert f.reservations == {'J2': 'robot2'} and not c['robot2'].ceder
 
 
 def test_robot_au_feu_ou_au_stop_ne_reserve_pas():
     f = flotte()
-    poses = {'robot1': Pose(2.4, 2.4, OUEST), 'robot2': Pose(2.0, 2.0, NORD)}
+    poses = {'robot1': pj(0.8, 0.0, OUEST), 'robot2': pj(0.0, -0.8, NORD)}
     c = f.calculer(poses, {'robot1': 'ATTENTE_FEU', 'robot2': SUIVRE})
     assert f.reservations == {'J2': 'robot2'}
     assert c['robot1'].ceder and not c['robot2'].ceder
@@ -79,26 +84,26 @@ def test_robot_au_feu_ou_au_stop_ne_reserve_pas():
 
 def test_arrivee_simultanee_le_plus_proche_passe():
     f = flotte()
-    c = f.calculer({'robot1': Pose(2.45, 2.4, OUEST), 'robot2': Pose(2.0, 2.05, NORD)})
+    c = f.calculer({'robot1': pj(0.85, 0.0, OUEST), 'robot2': pj(0.0, -0.7, NORD)})
     assert f.reservations == {'J2': 'robot2'} and c['robot1'].ceder
 
 
 def test_jamais_ceder_dans_l_intersection():
     f = flotte()
     f.reservations['J2'] = 'robot1'
-    c = f.calculer({'robot1': Pose(2.1, 2.4, OUEST), 'robot2': Pose(2.0, 2.3, NORD)})
+    c = f.calculer({'robot1': pj(0.2, 0.0, OUEST), 'robot2': pj(0.0, -0.2, NORD)})
     assert not c['robot2'].ceder
 
 
 def test_robot_qui_s_eloigne_ne_reserve_pas():
     f = flotte()
-    f.calculer({'robot1': Pose(1.7, 2.4, OUEST), 'robot2': Pose(0.0, 0.0, NORD)})
+    f.calculer({'robot1': pj(-0.6, 0.0, OUEST), 'robot2': Pose(0.0, 0.0, NORD)})
     assert f.reservations == {}
 
 
 def test_robot_disparu_libere_l_intersection():
     f = flotte()
-    f.calculer({'robot1': Pose(2.3, 2.4, OUEST), 'robot2': Pose(0.0, 0.0, NORD)})
+    f.calculer({'robot1': pj(0.6, 0.0, OUEST), 'robot2': Pose(0.0, 0.0, NORD)})
     f.calculer({'robot2': Pose(0.0, 0.0, NORD)})
     assert f.reservations == {}
 

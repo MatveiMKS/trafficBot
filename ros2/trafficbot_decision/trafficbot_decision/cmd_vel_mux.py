@@ -7,6 +7,7 @@ publie une vitesse nulle. La logique est dans `mux.py` (sans ROS).
 
 import rclpy
 from geometry_msgs.msg import Twist
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
@@ -90,7 +91,7 @@ def main(args=None):
     node = CmdVelMuxNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         try:
