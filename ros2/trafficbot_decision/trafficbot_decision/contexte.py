@@ -229,7 +229,13 @@ class Contexte:
         self.distance_avant = distance
 
     def maj_intersection(self, valeur):
-        """Le suivi de couloir signale qu'il est (ou n'est plus) à l'intersection."""
+        """Le suivi de couloir signale qu'il est (ou n'est plus) à l'intersection.
+
+        Ignoré pendant un demi-tour : les murs vus de travers pendant la rotation
+        ressemblent à une intersection.
+        """
+        if self.etat == DEMI_TOUR:
+            return
         if valeur and not self.a_intersection and self.etat != ATTENTE_FEU:
             # engagé dans l'intersection : le feu ne compte plus (sinon un passage au
             # rouge pendant la traversée arrêterait le robot au milieu)
@@ -240,7 +246,7 @@ class Contexte:
 
     def maj_jonction_devant(self, valeur):
         """L'entrée d'une intersection est juste devant (/traffic/junction_ahead)."""
-        self.jonction_devant = bool(valeur)
+        self.jonction_devant = bool(valeur) and self.etat != DEMI_TOUR
 
     def maj_odometrie(self, distance):
         """Distance parcourue depuis le démarrage (m), intégrée depuis /odom."""
@@ -338,6 +344,17 @@ class Contexte:
         self.branches_interdites.clear()
         self.interdites_par_panneau.clear()
         self.sens_interdit = None
+
+    def oublier_intersection(self):
+        """Après un demi-tour : l'intersection et les arrêts armés étaient dans l'autre sens.
+
+        Sans cela, une impasse ou un stop vus avant ou pendant la rotation
+        redéclenchent un demi-tour, ou un arrêt loin du panneau.
+        """
+        self.a_intersection = False
+        self.jonction_devant = False
+        self.t_debut_impasse = None
+        self.armes.clear()
 
     def branches_autorisees(self):
         """Branches de preference_branches ouvertes et non interdites, dans l'ordre."""

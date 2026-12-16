@@ -1,0 +1,49 @@
+# Paramètres du serveur de demi-tour /u_turn (trafficbot_lane/u_turn.py pour le détail).
+# L'analyse des murs reprend les paramètres du suivi de couloir (corridor.yaml) :
+# seuls ceux qui comptent pour l'alignement sont répétés ici.
+u_turn_server:
+  ros__parameters:
+    # Géométrie du Burger (URDF turtlebot3_burger_pi_cam)
+    rayon_balayage: 0.124       # m, coin arrière de la boîte de collision, depuis l'essieu
+    marge: 0.005                # m
+    lidar_x: -0.032             # m, LiDAR dans base_link
+    # Dégagement : recul si le mur du fond est dans le disque balayé
+    vitesse_recul: 0.04         # m/s
+    distance_recul_max: 0.10    # m
+    # Rotation à l'odométrie
+    vitesse_rotation: 1.0       # rad/s
+    vitesse_rotation_min: 0.25  # rad/s, en dessous le patin arrière accroche
+    acceleration: 2.0           # rad/s²
+    k_rotation: 2.5             # rad/s par rad restant
+    tolerance_rotation_deg: 2.0
+    pivot_centre: true          # centre de rotation sur l'axe du couloir
+    decalage_pivot_max: 0.03    # m
+    # Alignement au LiDAR (angle des murs latéraux)
+    alignement: true
+    tolerance_alignement_deg: 3.0
+    correction_max_deg: 25.0    # correction plus grande : mesure non crue
+    scans_attente: 2            # scans à l'arrêt avant de mesurer
+    essais_alignement: 4
+    fit_half_deg_alignement: 25.0  # secteur des murs latéraux (le mur du fond reste hors champ)
+    vitesse_alignement_min: 0.15  # rad/s
+    # Recentrage (distances gauche et droite égales)
+    recentrage: true
+    tolerance_centrage: 0.02    # m
+    vitesse_recentrage: 0.05    # m/s
+    distance_recentrage_max: 0.20  # m
+    timeout: 25.0               # s
+    frequence: 20.0             # Hz, commande et retour de l'action
+    # Analyse des murs (comme corridor.yaml)
+    corridor_width: 0.60
+    fit_half_deg: 40.0
+    fit_max_range: 0.90
+    fit_min_points: 8
+    fit_max_angle_deg: 30.0
+    fit_max_residual: 0.015
+    k_lateral: 4.0
+    kp: 3.5
+    ki: 0.0
+    kd: 0.2
+    wheel_separation: 0.16
+    min_wheel_speed: 0.02
+    inf_block_min: 80           # quart aveugle du gpu_lidar simulé, ignoré

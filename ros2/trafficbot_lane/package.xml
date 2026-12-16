@@ -3,7 +3,7 @@
 <package format="3">
   <name>trafficbot_lane</name>
   <version>0.1.0</version>
-  <description>Suivi de couloir par LiDAR (corridor_follower) : PID sur l'écart aux murs, intersections et ouvertures</description>
+  <description>Suivi de couloir par LiDAR (corridor_follower) : PID sur l'écart aux murs, intersections et ouvertures. Demi-tour (serveur de l'action /u_turn)</description>
   <maintainer email="trafficbot@todo.todo">trafficBot</maintainer>
   <license>MIT</license>
 
@@ -12,6 +12,7 @@
   <depend>sensor_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
+  <depend>trafficbot_interfaces</depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
