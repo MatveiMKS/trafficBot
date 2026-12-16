@@ -529,3 +529,40 @@ def test_feu_jonction_reste_un_garde_fou():
     fsm.ctx.maj_jonction_devant(True)
     voir_a(fsm, 'feu_rouge', 0.8, n=1, hauteur_reelle=0.125)
     assert fsm.cycle(0.5).etat == ATTENTE_FEU
+
+
+def test_fausse_intersection_pendant_le_demi_tour_ne_le_relance_pas():
+    # Gazebo, cul-de-sac : at_intersection passait à vrai pendant la rotation, la
+    # décision concluait à une impasse et enchaînait jusqu'à 7 demi-tours.
+    fsm = DecisionFSM()
+    fsm.maj_ouvertures([])
+    fsm.maj_distance_avant(0.2)
+    assert fsm.cycle(0.0).etat == DEMI_TOUR
+    fsm.maj_intersection(True)
+    fsm.maj_distance_avant(2.0)
+    fsm.cycle(3.0)
+    fsm.signaler_demi_tour_fini()
+    for t in (7.0, 7.5, 8.5, 10.0):
+        s = fsm.cycle(t)
+        assert s.etat == SUIVRE and not s.demander_demi_tour
+
+
+def test_stop_vu_pendant_le_demi_tour_respecte_a_l_intersection():
+    # Gazebo, face à face avant J1 : le stop était marqué 1 m trop tôt, sur une fausse
+    # intersection, puis ignoré à J1.
+    fsm = DecisionFSM()
+    fsm.ctx.maj_odometrie(0.0)
+    fsm.maj_ouvertures([])
+    fsm.maj_distance_avant(0.2)
+    assert fsm.cycle(0.0).etat == DEMI_TOUR
+    fsm.maj_intersection(True)
+    fsm.ctx.maj_jonction_devant(True)
+    fsm.maj_distance_avant(2.0)
+    voir_a(fsm, 'stop', 0.95)
+    fsm.signaler_demi_tour_fini()
+    assert fsm.cycle(4.0).etat == SUIVRE
+    voir_a(fsm, 'stop', 0.9)
+    assert fsm.cycle(4.5).etat == SUIVRE     # encore loin de l'intersection
+    fsm.ctx.maj_odometrie(0.85)
+    fsm.ctx.maj_jonction_devant(True)
+    assert fsm.cycle(9.0).etat == ARRET_STOP
