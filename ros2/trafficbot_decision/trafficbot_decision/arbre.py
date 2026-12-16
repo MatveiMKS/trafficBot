@@ -206,6 +206,7 @@ class DemiTour(Action):
         # On repart dans l'autre sens : les panneaux vus avant ne s'appliquent pas.
         self.ctx.demi_tour_demande = False
         self.ctx.effacer_interdictions()
+        self.ctx.oublier_intersection()
 
 
 # ----------------------------------------------------------------------
