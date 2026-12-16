@@ -50,15 +50,15 @@ class CorridorFollower(Node):
         self.reset()
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.pub_cmd = self.create_publisher(Twist, '/cmd_vel', 10)
-        self.pub_inter = self.create_publisher(Bool, '/traffic/at_intersection', 10)
+        self.pub_cmd = self.create_publisher(Twist, 'cmd_vel', 10)
+        self.pub_inter = self.create_publisher(Bool, 'traffic/at_intersection', 10)
         # entrée d'intersection juste devant : la décision s'y arrête (stop, feu)
-        self.pub_junction = self.create_publisher(Bool, '/traffic/junction_ahead', 10)
-        self.pub_open = self.create_publisher(String, '/traffic/openings', latched)
-        self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
-        self.create_subscription(String, '/traffic/branch_choice', self.on_choice, latched)
-        self.create_subscription(Odometry, '/odom', self.on_odom, 10)
-        self.create_subscription(String, '/decision/state', self.on_state, latched)
+        self.pub_junction = self.create_publisher(Bool, 'traffic/junction_ahead', 10)
+        self.pub_open = self.create_publisher(String, 'traffic/openings', latched)
+        self.create_subscription(LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
+        self.create_subscription(String, 'traffic/branch_choice', self.on_choice, latched)
+        self.create_subscription(Odometry, 'odom', self.on_odom, 10)
+        self.create_subscription(String, 'decision/state', self.on_state, latched)
         self.get_logger().info('suivi de couloir prêt')
 
     def read_params(self):

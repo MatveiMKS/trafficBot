@@ -3,9 +3,11 @@
 L'arbre est un sélecteur de priorités, ré-évalué à chaque tick (20 Hz) :
 
     Décision (Selector, sans mémoire)
-    ├─ Demi-tour     (Sequence) : Cul-de-sac ? ──────────────→ DemiTour
+    ├─ Demi-tour     (Sequence) : Cul-de-sac ou face à face ? → DemiTour
+    ├─ Robot devant  (Sequence) : Robot trop proche ? ───────→ GarderDistance
     ├─ Feu           (Sequence) : Feu bloquant ? ────────────→ AttendreVert
     ├─ Stop          (Sequence) : Stop à respecter ? ────────→ ArretStop
+    ├─ Céder         (Sequence) : Intersection occupée ? ────→ CederPassage
     ├─ Intersection  (Sequence) : À l'intersection ? ─→ Selector
     │                                ├─ Branche autorisée ? → ChoisirBranche
     │                                └─ DemanderDemiTour (impasse)
@@ -21,14 +23,18 @@ commencée aille au bout même si le panneau sort de l'image.
 Toutes les données passent par le `Contexte` (contexte.py), qui joue le rôle
 de blackboard. `DecisionBT` garde la même interface que l'ancienne FSM
 (`maj_*`, `cycle(t)` -> `Sorties`), donc le nœud ROS change à peine.
+
+Les branches « Robot devant » et « Céder » ne servent qu'avec plusieurs robots :
+leurs conditions lisent les topics flotte/* (nœud `flotte`, flotte.py). Avec un
+seul robot, ces topics sont muets et les deux branches ne se déclenchent jamais.
 """
 
 import py_trees
 from py_trees.common import Status
 
 from trafficbot_decision.contexte import (
-    ARRET_STOP, ATTENTE_FEU, CHOIX_BRANCHE, DEMI_TOUR, SUIVRE,
-    Contexte, Sorties,
+    ARRET_STOP, ATTENTE_FEU, CEDER_PASSAGE, CHOIX_BRANCHE, DEMI_TOUR,
+    DISTANCE_SECURITE, SUIVRE, Contexte, Sorties,
 )
 
 
@@ -124,6 +130,28 @@ class AttendreVert(Action):
             self.ctx.armes.pop('feu', None)
 
 
+class GarderDistance(Action):
+    """Arrêt derrière un autre robot trop proche, jusqu'à ce qu'il s'éloigne.
+
+    Hystérésis : on s'arrête sous distance_securite et on ne repart qu'au-delà de
+    distance_reprise, pour ne pas avancer et freiner à chaque tick.
+    """
+
+    etat = DISTANCE_SECURITE
+
+    def avancer(self):
+        return Status.SUCCESS if self.ctx.robot_degage() else Status.RUNNING
+
+
+class CederPassage(Action):
+    """Arrêt avant une intersection réservée par un autre robot."""
+
+    etat = CEDER_PASSAGE
+
+    def avancer(self):
+        return Status.RUNNING if self.ctx.doit_ceder() else Status.SUCCESS
+
+
 class ChoisirBranche(Action):
     """Traverse l'intersection par la première branche autorisée.
 
@@ -197,6 +225,8 @@ def construire_arbre(ctx):
     attente = AttendreVert('Attendre le vert', ctx)
     arret = ArretStop('Arrêt 3 s', ctx)
     choix = ChoisirBranche('Choisir la branche', ctx)
+    distance = GarderDistance('Garder la distance', ctx)
+    ceder = CederPassage('Céder le passage', ctx)
 
     intersection = py_trees.composites.Sequence('Intersection', memory=False, children=[
         Condition("À l'intersection ?", lambda: ctx.a_intersection),
@@ -208,9 +238,12 @@ def construire_arbre(ctx):
 
     return py_trees.composites.Selector('Décision', memory=False, children=[
         _garde('Cul-de-sac', demi_tour,
-               lambda: ctx.cul_de_sac() or ctx.demi_tour_demande),
+               lambda: (ctx.cul_de_sac() or ctx.demi_tour_demande
+                        or ctx.doit_faire_demi_tour_face_a_face())),
+        _garde('Robot trop proche', distance, ctx.robot_trop_proche),
         _garde('Feu bloquant', attente, ctx.feu_bloquant),
         _garde('Stop à respecter', arret, ctx.stop_a_respecter),
+        _garde('Intersection occupée', ceder, ctx.doit_ceder),
         intersection,
         Suivre('Suivre', ctx),
     ])
@@ -238,6 +271,15 @@ class DecisionBT:
 
     def maj_ouvertures(self, branches):
         self.ctx.maj_ouvertures(branches)
+
+    def maj_robot_devant(self, distance, t=None):
+        self.ctx.maj_robot_devant(distance, t)
+
+    def maj_ceder(self, valeur, t=None):
+        self.ctx.maj_ceder(valeur, t)
+
+    def maj_face_a_face(self, valeur, t=None):
+        self.ctx.maj_face_a_face(valeur, t)
 
     def signaler_demi_tour_fini(self):
         self.ctx.signaler_demi_tour_fini()

@@ -95,8 +95,8 @@ class DetectionNode(Node):
         # the decision needs a few detections per second (3 consecutive frames to
         # confirm a sign): no need to run the model on every camera image
         p('max_rate_hz', 10.0)                  # 0 = every image
-        p('image_topic', '/camera/image_raw')
-        p('detections_topic', '/traffic/detections')
+        p('image_topic', 'camera/image_raw')
+        p('detections_topic', 'traffic/detections')
         p('publish_image', False)               # /traffic/detections/image with the boxes
         p('stats_every', 100)                   # frames between two latency logs, 0 = never
 

@@ -20,7 +20,7 @@ detection_node:
     input_height: 320
     input_mode: stretch
     max_rate_hz: 10.0           # inférences par seconde au plus (0 : chaque image)
-    image_topic: /camera/image_raw
-    detections_topic: /traffic/detections
+    image_topic: camera/image_raw
+    detections_topic: traffic/detections
     publish_image: false        # /traffic/detections/image avec les boîtes
     stats_every: 100            # images entre deux logs de latence

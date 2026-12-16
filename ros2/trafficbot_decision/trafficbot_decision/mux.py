@@ -10,7 +10,8 @@ Spécification : `docs/BEHAVIOR_TREE.md`, section « Arbitrage de /cmd_vel ».
 from dataclasses import dataclass
 
 from trafficbot_decision.contexte import (
-    ARRET_STOP, ATTENTE_FEU, CHOIX_BRANCHE, DEMI_TOUR, SUIVRE,
+    ARRET_STOP, ATTENTE_FEU, CEDER_PASSAGE, CHOIX_BRANCHE, DEMI_TOUR,
+    DISTANCE_SECURITE, SUIVRE,
 )
 
 # --- Sources de commande (topics /cmd_vel/<source>) ---
@@ -25,6 +26,8 @@ SOURCE_PAR_ETAT = {
     ARRET_STOP: None,
     ATTENTE_FEU: None,
     DEMI_TOUR: U_TURN,
+    DISTANCE_SECURITE: None,   # un autre robot est juste devant
+    CEDER_PASSAGE: None,       # intersection réservée par un autre robot
 }
 
 # --- Raison de la commande publiée (topic de débogage /cmd_vel_mux/source) ---

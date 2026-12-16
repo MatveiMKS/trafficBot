@@ -14,8 +14,11 @@ ARRET_STOP = 'ARRET_STOP'
 ATTENTE_FEU = 'ATTENTE_FEU'
 CHOIX_BRANCHE = 'CHOIX_BRANCHE'
 DEMI_TOUR = 'DEMI_TOUR'
+DISTANCE_SECURITE = 'DISTANCE_SECURITE'   # un autre robot est juste devant
+CEDER_PASSAGE = 'CEDER_PASSAGE'           # l'intersection est occupée par un autre robot
 
-ETATS = (SUIVRE, ARRET_STOP, ATTENTE_FEU, CHOIX_BRANCHE, DEMI_TOUR)
+ETATS = (SUIVRE, ARRET_STOP, ATTENTE_FEU, CHOIX_BRANCHE, DEMI_TOUR,
+         DISTANCE_SECURITE, CEDER_PASSAGE)
 
 # --- Branches d'une intersection ---
 GAUCHE = 'gauche'
@@ -90,6 +93,10 @@ class Parametres:
     # l'impasse (aucune branche autorisée) doit durer delai_impasse avant le demi-tour
     delai_impasse: float = 1.0       # s
     preference_branches: tuple = (TOUT_DROIT, DROITE, GAUCHE)
+    # --- Plusieurs robots (topics flotte/*, voir flotte.py) ---
+    distance_securite: float = 0.45  # m entre centres : on s'arrête derrière l'autre robot
+    distance_reprise: float = 0.60   # m : on repart (hystérésis, pas d'à-coups)
+    timeout_flotte: float = 1.0      # s sans message flotte/* : info oubliée
 
 
 @dataclass
@@ -121,6 +128,13 @@ class Contexte:
         self.a_intersection = False
         self.ouvertures = None        # set de branches ouvertes, None tant que rien n'est reçu
         self.demi_tour_fini = False
+        # Autres robots (nœud flotte) : valeur et date de réception
+        self.robot_devant = None      # m, distance au robot le plus proche devant
+        self.t_robot_devant = None
+        self.ceder = False            # l'intersection d'en face est réservée par un autre
+        self.t_ceder = None
+        self.face_a_face = False      # face à face dans un couloir, et c'est à nous de céder
+        self.t_face_a_face = None
 
         # Mémoire de travail
         self.compteurs = {}           # classe -> nb d'images consécutives
@@ -256,6 +270,21 @@ class Contexte:
         """Ouvertures réelles vues par le suivi de couloir (/traffic/openings)."""
         self.ouvertures = {b for b in branches if b in BRANCHES}
 
+    def maj_robot_devant(self, distance, t=None):
+        """Distance au robot le plus proche devant (flotte/robot_devant), None si aucun."""
+        self.robot_devant = distance
+        self.t_robot_devant = self.t if t is None else t
+
+    def maj_ceder(self, valeur, t=None):
+        """Le gestionnaire d'intersections demande de céder le passage (flotte/ceder)."""
+        self.ceder = bool(valeur)
+        self.t_ceder = self.t if t is None else t
+
+    def maj_face_a_face(self, valeur, t=None):
+        """Face à face sans issue et c'est à ce robot de faire demi-tour (flotte/face_a_face)."""
+        self.face_a_face = bool(valeur)
+        self.t_face_a_face = self.t if t is None else t
+
     def signaler_demi_tour_fini(self):
         """Le serveur d'action de demi-tour a terminé."""
         self.demi_tour_fini = True
@@ -267,14 +296,51 @@ class Contexte:
         return (self.distance_avant is not None
                 and self.distance_avant < self.p.distance_mur)
 
+    def _frais(self, t_recu):
+        return t_recu is not None and self.t - t_recu <= self.p.timeout_flotte
+
+    def distance_robot_devant(self):
+        """Distance au robot devant, ou None (aucun robot, ou info trop vieille).
+
+        Sans nœud flotte (un seul robot), c'est toujours None : l'arbre se comporte
+        exactement comme avant.
+        """
+        if self.robot_devant is None or not self._frais(self.t_robot_devant):
+            return None
+        return self.robot_devant
+
+    def robot_trop_proche(self):
+        d = self.distance_robot_devant()
+        return d is not None and d < self.p.distance_securite
+
+    def robot_degage(self):
+        """Fin de DISTANCE_SECURITE : l'autre robot s'est éloigné (ou a disparu)."""
+        d = self.distance_robot_devant()
+        return d is None or d > self.p.distance_reprise
+
+    def doit_ceder(self):
+        return self.ceder and self._frais(self.t_ceder)
+
+    def doit_faire_demi_tour_face_a_face(self):
+        return self.face_a_face and self._frais(self.t_face_a_face)
+
+    def mur_est_un_robot(self):
+        """Le « mur » vu au LiDAR devant est en fait l'autre robot.
+
+        Un robot devant à moins de distance_mur + 15 cm (son rayon et une marge)
+        explique le mur : ce n'est pas un cul-de-sac, on ne fait pas demi-tour.
+        """
+        d = self.distance_robot_devant()
+        return d is not None and d < self.p.distance_mur + 0.15
+
     def cul_de_sac(self):
-        """Mur devant et aucune ouverture.
+        """Mur devant et aucune ouverture (et ce mur n'est pas un autre robot).
 
         Avec les murs en carton, un mur devant est normal dans un virage : on ne
         fait demi-tour que s'il n'y a aucune ouverture. Tant que /traffic/openings
         n'a rien publié, un mur devant suffit (ancien comportement).
         """
-        if not self.mur_devant():
+        if not self.mur_devant() or self.mur_est_un_robot():
             return False
         return self.ouvertures is None or not self.ouvertures
 

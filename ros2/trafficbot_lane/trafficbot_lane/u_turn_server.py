@@ -58,12 +58,12 @@ class UTurnServer(Node):
         self.actif = None    # (goal_handle, manœuvre, événement de fin)
 
         cb = ReentrantCallbackGroup()
-        self.pub_cmd = self.create_publisher(Twist, '/cmd_vel', 10)
-        self.create_subscription(Odometry, '/odom', self.cb_odom, 10, callback_group=cb)
-        self.create_subscription(LaserScan, '/scan', self.cb_scan, qos_profile_sensor_data,
+        self.pub_cmd = self.create_publisher(Twist, 'cmd_vel', 10)
+        self.create_subscription(Odometry, 'odom', self.cb_odom, 10, callback_group=cb)
+        self.create_subscription(LaserScan, 'scan', self.cb_scan, qos_profile_sensor_data,
                                  callback_group=cb)
         self.serveur = ActionServer(
-            self, UTurnAction, '/u_turn',
+            self, UTurnAction, 'u_turn',
             execute_callback=self.executer,
             goal_callback=self.cb_but,
             cancel_callback=lambda _: CancelResponse.ACCEPT,
